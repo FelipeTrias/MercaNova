@@ -29,8 +29,10 @@ jobs:
       OPENAI_API_KEY: ""
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      # setup-uv no publica tags de versión mayor (@v10 no existe): se fija la versión exacta.
+      - uses: astral-sh/setup-uv@v10.3.3
         with:
+          version: "0.12.8"   # misma versión de uv que el Dockerfile del backend
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
       - name: Instalar dependencias (uv.lock exacto)
