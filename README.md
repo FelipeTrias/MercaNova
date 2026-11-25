@@ -11,7 +11,8 @@ que descuenta el stock.
 ## Requisitos
 
 - Docker Desktop (o Docker Engine + Compose v2.24 o superior).
-- ~10 GB libres de disco: imagen de Ollama + modelos `qwen2.5:7b` (~4.7 GB) y `bge-m3` (~1.2 GB).
+- ~16 GB libres de disco: imagen de Ollama (~8.5 GB, incluye librerías de GPU) + modelos `qwen2.5:7b`
+  (~4.7 GB) y `bge-m3` (~1.2 GB).
 - Recomendado: 16 GB de RAM. Sin GPU funciona, pero el asistente responde más lento.
 
 ## Levantar todo (desde cero)
