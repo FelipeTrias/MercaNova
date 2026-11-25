@@ -122,8 +122,10 @@ Somos 3 y cada uno trabaja con su propio coding agent.
 1. Cada persona trabaja en su rama desde `main` actualizado: `feat/...`, `fix/...`, `docs/...`, `test/...`.
 2. Commits chicos con prefijo y en español: `feat: ...`, `fix: ...`, `test: ...`, `docs: ...`, `chore: ...`.
 3. Antes de abrir un PR: correr `mercanova-testing` (todo en verde) y `mercanova-code-review` (sin bloqueantes).
-4. PR a `main`. **Un compañero revisa el diff antes de mergear**, sin confiar a ciegas en lo que generó el
-   agente. Nadie mergea su propio PR sin revisión.
+4. PR a `main`. **La CI tiene que estar en verde** (`.github/workflows/ci.yml`: pytest, lint, Vitest y build) y
+   **un compañero revisa el diff antes de mergear**, sin confiar a ciegas en lo que generó el agente. Nadie
+   mergea su propio PR sin revisión. Los evals contra el LLM no corren en CI: si el PR toca prompt, tools, loop,
+   guardrails o modelo, se corren a mano con `mercanova-run-evals` y se pega el resumen en el PR.
 5. Cada decisión técnica relevante pasa por `mercanova-decision-record`.
 6. Lo relevante del uso de IA (qué se le pidió al agente, qué se corrigió) se anota en `docs/USO_IA.md`.
 

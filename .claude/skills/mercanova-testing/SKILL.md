@@ -60,6 +60,8 @@ Lo que depende del LLM se testea con `FakeLLM` (unit) y con el golden dataset (S
 
 - [ ] `uv run pytest` y `npm test` pasan completos. **Si algo falla, no está terminado**: no se commitea ni se
       dice que funciona.
+- [ ] En el PR, la CI (`.github/workflows/ci.yml`) está en verde. La CI corre sin Ollama (`OLLAMA_BASE_URL`
+      apunta a un puerto cerrado): si un unit test necesita el LLM real, está mal escrito.
 - [ ] Hay al menos un caso positivo y uno de error para lo nuevo.
 - [ ] Probaste una vez que el test falla si sacás la línea que protege.
 - [ ] Ningún test depende del orden de ejecución, de la red ni de la hora real (inyectá el reloj si hace falta).

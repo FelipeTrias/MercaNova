@@ -8,8 +8,9 @@ description: Checklist de revisión de MercaNova para pasar antes de cada commit
 ## Pasos
 
 1. Obtené el diff: `git diff main...HEAD` (o `gh pr diff <n>` para el PR de un compañero).
-2. Corré primero la Skill `mercanova-testing` (o al menos `uv run pytest` y `npm test`). Si fallan, eso ya es un
-   hallazgo **Bloqueante**.
+2. Corré primero la Skill `mercanova-testing` (o al menos `uv run pytest` y `npm test`) y mirá la CI del PR
+   (`gh pr checks <n>`). Si fallan, eso ya es un hallazgo **Bloqueante**. Si el PR toca prompt, tools, loop,
+   guardrails o modelo, pedí el resumen de `mercanova-run-evals` (no corre en la CI).
 3. Recorré el checklist de abajo contra el diff. No confíes en lo que generó un agente: leé el código.
 4. Reportá los hallazgos con el formato del final.
 

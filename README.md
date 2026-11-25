@@ -1,5 +1,7 @@
 # MercaNova — AI Shopping Assistant
 
+[![CI](https://github.com/FelipeTrias/MercaNova/actions/workflows/ci.yml/badge.svg)](https://github.com/FelipeTrias/MercaNova/actions/workflows/ci.yml)
+
 Obligatorio 2 de **Sistemas de Soporte de Decisión** (ORT). E-commerce end-to-end para la tienda ficticia
 MercaNova: el usuario escribe o dice lo que necesita ("auriculares cómodos para videollamadas, máximo USD 200"),
 un asistente de IA busca en el catálogo real, recomienda explicando por qué, pide aclaraciones y compara.
@@ -61,6 +63,10 @@ npm run dev                              # http://localhost:5173, hace proxy de 
 cd backend && uv run pytest
 cd frontend && npm test
 ```
+
+La CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) corre estos mismos tests, más lint y build del
+frontend, en cada PR a `main`. Los unit tests usan un LLM falso y no necesitan Ollama. Los evals del asistente
+contra un modelo real se corren a mano (ver `.claude/skills/mercanova-run-evals/SKILL.md`).
 
 ## Estructura
 

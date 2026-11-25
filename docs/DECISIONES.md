@@ -162,3 +162,22 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   negativo aunque haya dos compras simultáneas.
 - **Trade-offs:** la regla de reparto es una simplificación (no modela costos de envío ni cercanía); queda
   documentada y testeada.
+
+## D-14 · CI con GitHub Actions para unit tests; los evals contra el LLM quedan manuales
+
+- **Fecha:** 2026-11-25 · **Estado:** Vigente · **Relacionado:** RNF-05, `.github/workflows/ci.yml`, Skills `mercanova-testing` y `mercanova-run-evals`
+- **Problema:** somos 3 trabajando en paralelo con coding agents; sin verificación automática se puede mergear a
+  `main` código con tests rotos. Además hay que decidir dónde corren los evals, que necesitan un LLM real.
+- **Alternativas:** (a) sin CI, tests solo locales; (b) CI con unit tests (pytest con `FakeLLM`, Vitest, lint y
+  build) y evals manuales; (c) CI que además levanta Ollama y corre el golden dataset.
+- **Decisión:** (b). GitHub Actions corre en cada PR a `main` (y en cada push a `main`, para el badge) dos jobs:
+  backend (`uv sync --frozen` + `uv run pytest`) y frontend (`npm ci`, lint, `npm test`, `npm run build`). Los
+  evals se corren a mano con `mercanova-run-evals` y sus resultados se registran en
+  `docs/EVALS_Y_OBSERVABILIDAD.md`.
+- **Justificación:** los unit tests son determinísticos, rápidos y no necesitan red, así que son ideales para CI y
+  dan evidencia de testing para la entrega. Los evals con un 7B en CPU tardan minutos, necesitan descargar ~6 GB
+  de modelos y no son determinísticos: en CI serían lentos y darían falsos rojos. En el job de backend,
+  `OLLAMA_BASE_URL` apunta a un puerto cerrado para que un test que llame al LLM por error falle enseguida.
+- **Trade-offs:** una regresión de comportamiento del modelo no la detecta la CI; depende de que el equipo corra
+  los evals después de tocar prompt, tools, loop, guardrails o modelo (lo pide la Skill y el checklist de review).
+  Como el repo es privado, el badge solo lo ven quienes tienen acceso.

@@ -38,7 +38,7 @@ Estados: **Completo** (implementado y con test) · **Parcial** (implementado en 
 | RNF-02 | Docker | `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile` | Healthchecks de `ollama` y `backend` | 0 | Parcial |
 | RNF-03 | Configuración por entorno | `app/config.py` (Settings), `.env.example`, `.gitignore` | `test_health.py::test_settings_*` | 0 | Completo |
 | RNF-04 | Robustez | Excepciones por módulo, transacciones con rollback, fallback del LLM | `frontend/src/App.test.tsx` (backend caído), tests de rollback y fallback | 2, 4, 6 | Parcial |
-| RNF-05 | Testing | pytest + Vitest, Skill `mercanova-testing`, golden dataset | `uv run pytest`, `npm test` | todas | Parcial |
+| RNF-05 | Testing | pytest + Vitest, CI con GitHub Actions (D-14), Skill `mercanova-testing`, golden dataset manual | `uv run pytest`, `npm test`, CI en cada PR | todas | Parcial |
 | RNF-06 | Mantenibilidad | Capas de `AGENTS.md`, `docs/DECISIONES.md`, Skill `mercanova-code-review` | Revisión de PRs | todas | Parcial |
 | RNF-07 | Reproducibilidad | `uv.lock`, `package-lock.json`, imágenes con versión fija, README | Prueba desde un clone limpio | 6 | Parcial |
 
