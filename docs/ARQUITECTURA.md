@@ -49,32 +49,62 @@ flowchart TB
     R --> G
 ```
 
-## Tools del asistente (planificado, fase 4)
+## Contratos del asistente (base común, implementados)
 
-Solo tools de cliente, con mínimo privilegio (D-11, D-12). **No hay tool para crear órdenes.**
-
-| Tool | Para qué | Service |
+| Contrato | Archivo | Resumen |
 |---|---|---|
-| `search_products` | Búsqueda híbrida: filtros SQL (categoría, precio, activo, stock) + similitud en Chroma. | `services/search.py` |
-| `get_product_details` | Ficha y specs de un producto. | `services/catalog.py` |
-| `get_price_and_stock` | Precio y disponibilidad actuales desde SQLite. | `services/catalog.py`, `services/inventory.py` |
-| `compare_products` | Specs comunes, precio y stock actuales de 2 a 4 productos. | `services/catalog.py` |
-| `get_related_products` | Alternativas, accesorios y comprados juntos. | `services/catalog.py` |
-| `add_to_cart` | Agregar un producto validando stock. | `services/cart.py` |
-| `view_cart` | Ver el carrito actual con totales. | `services/cart.py` |
+| `LLMClient` | `app/assistant/llm_client.py` | `chat(messages, tools=, response_schema=, timeout_seconds=) -> LLMResponse`. Toda falla del proveedor es `LLMError(retryable)`, para que el loop decida si reintenta. Sincrónico. |
+| Tools | `app/assistant/tools/base.py` | `ToolSpec` (nombre explícito, descripción ≥ 30 caracteres, `args_model` Pydantic con `extra="forbid"`, handler, roles). `ToolRegistry.schemas_for(role)` devuelve solo lo que el rol puede ver; `execute()` valida existencia, rol y argumentos y **nunca lanza**: todo error vuelve como `ToolResult` con `error`. |
+| Structured output | `app/assistant/schemas.py` | `AssistantReply`: el modelo solo devuelve texto e IDs; no hay campos de precio o stock. |
+| Errores | `app/errors.py` | `DomainError` → HTTP `{detail, code, data}` o tool result `{"error", "code"}` (D-19). |
+| Fakes | `tests/fakes.py` | `FakeLLM` guionado (respuestas, tool calls o `LLMError`) para probar el loop sin red. |
+
+```mermaid
+sequenceDiagram
+    participant M as LLM
+    participant L as Loop (agent.py)
+    participant R as ToolRegistry
+    participant S as services/ + SQLite
+    M->>L: tool_call(name, args)
+    L->>R: execute(name, args, ctx{role=customer})
+    alt tool inexistente / rol sin permiso / args inválidos
+        R-->>L: ToolResult(ok=false, error)
+    else válida
+        R->>S: handler → service
+        S-->>R: datos reales o DomainError
+        R-->>L: ToolResult(ok, data | error)
+    end
+    L->>M: mensaje de tool con {"result"} o {"error"}
+```
+
+## Tools del asistente (planificado, recorridos)
+
+Solo tools de cliente, con mínimo privilegio (D-11, D-12). **No hay tool para crear órdenes.** Cada recorrido define
+las suyas en su módulo y `build_registry()` las junta.
+
+| Tool | Para qué | Service | Módulo (recorrido) |
+|---|---|---|---|
+| `search_products` | Búsqueda híbrida: filtros SQL (categoría, precio, activo, stock) + similitud en Chroma. | `services/search.py` | `tools/catalog_tools.py` (Descubrir) |
+| `get_product_details` | Ficha y specs de un producto. | `services/catalog.py` | `tools/catalog_tools.py` (Descubrir) |
+| `compare_products` | Specs comunes, precio y stock actuales de 2 a 4 productos. | `services/catalog.py` | `tools/compare_tools.py` (Asistir) |
+| `get_related_products` | Alternativas, accesorios y comprados juntos. | `services/catalog.py` | `tools/compare_tools.py` (Asistir) |
+| `get_price_and_stock` | Precio y disponibilidad actuales desde SQLite. | `services/inventory.py` | `tools/commerce_tools.py` (Comprar) |
+| `add_to_cart` | Agregar un producto validando stock. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) |
+| `view_cart` | Ver el carrito actual con totales. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) |
 
 ## Componentes y responsabilidades
 
 | Componente | Responsabilidad | Estado |
 |---|---|---|
-| `frontend` | UI: catálogo, chat con micrófono, carrito, checkout, órdenes. Proxy de `/api`. | Fase 0: pantalla de estado |
-| `backend/app/api` | Routers HTTP: validan entrada y delegan en services. | Fase 0: `/api/health` |
-| `backend/app/services` | Lógica de negocio: catálogo, búsqueda, carrito, checkout, órdenes, inventario. | (planificado) |
-| `backend/app/db` | Modelos SQLAlchemy y sesión. | (planificado) |
-| `backend/app/seed` | Importa el Excel a SQLite si la base está vacía (idempotente). | (planificado) |
-| `backend/app/rag` | loader, document_builder, embeddings, vector_store, ingest. | (planificado) |
-| `backend/app/assistant` | Cliente LLM, tools, loop del agente, prompts, structured output, guardrails. | (planificado) |
-| `backend/app/observability` | Logs JSON con `run_id` por turno. | (planificado) |
+| `frontend` | UI: catálogo, chat con micrófono, carrito, checkout, órdenes. Proxy de `/api`. | Base común: `Layout`, rutas, `types.ts`, `session.ts`; pantallas (planificado) |
+| `backend/app/api` | Routers HTTP: validan entrada y delegan en services. Formato común de errores. | Base común: `/api/health`, `errors.py`; routers (planificado) |
+| `backend/app/schemas` | Contrato de la API (ver `docs/API.md`). | Base común |
+| `backend/app/services` | Lógica de negocio: catálogo, búsqueda, carrito, checkout, órdenes, inventario. | `stock_rules.py`; resto (planificado) |
+| `backend/app/db` | Modelos SQLAlchemy (uno por recorrido) y sesión con foreign keys activas. | Base común |
+| `backend/app/seed` | Valida el Excel y lo carga a SQLite al arrancar si la base está vacía (idempotente). | Base común |
+| `backend/app/rag` | document_builder, embeddings, vector_store, ingest (desde SQLite, D-17). | (planificado, Descubrir) |
+| `backend/app/assistant` | Contratos `LLMClient`, tools y `AssistantReply`; loop, prompts y guardrails. | Contratos: base común; resto (planificado) |
+| `backend/app/observability` | Logs JSON con `run_id` por turno. | (planificado, Asistir) |
 | `ollama` / `ollama-init` | Servidor de modelos locales y descarga inicial de modelos. | Fase 0 |
 
 ## Secuencias

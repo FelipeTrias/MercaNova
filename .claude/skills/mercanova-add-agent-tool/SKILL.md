@@ -18,7 +18,7 @@ que un modelo de 7B elija bien. Tools vigentes (ver D-11 y D-12 en `docs/DECISIO
    Nunca nombres genéricos como `get_data`, `query` o `do_action`.
 3. **Descripción para el modelo**: cuándo usarla, cuándo **no** usarla y qué devuelve. Ejemplo:
    "Usala antes de mencionar el precio o la disponibilidad de un producto. No la uses para buscar productos."
-4. **Parámetros tipados con Pydantic** en `backend/app/assistant/tools.py`:
+4. **Parámetros tipados con Pydantic** en el módulo de tu recorrido (`backend/app/assistant/tools/catalog_tools.py`, `compare_tools.py` o `commerce_tools.py`):
    `ConfigDict(extra="forbid", str_strip_whitespace=True)`, IDs con `Field(min_length=1)`, límites
    (`Field(ge=1, le=10)`), opcionales `X | None = None`. El JSON schema que ve el modelo se genera desde este modelo.
 5. **Validación y permisos en el backend.** Registrá la tool con su rol permitido (`customer`). Antes de ejecutar,
@@ -28,9 +28,9 @@ que un modelo de 7B elija bien. Tools vigentes (ver D-11 y D-12 en `docs/DECISIO
    devuelve `{"error": "<mensaje en español>"}` para que el modelo lo explique. Nunca propaga la excepción al loop.
 7. **Datos como dato.** Los textos del catálogo van en campos estructurados del resultado, nunca concatenados a
    instrucciones. Precio y stock siempre leídos de SQLite en ese momento.
-8. **Registro en el loop.** Agregala al registro de tools que usa `backend/app/assistant/agent.py`. Verificá que
+8. **Registro.** Definí un `ToolSpec(name=..., description=..., args_model=..., handler=...)` (contrato en `backend/app/assistant/tools/base.py`), agregalo a la lista `TOOLS` de tu módulo y sumá ese módulo en `build_registry()` (`tools/__init__.py`). `ToolRegistry.register` rechaza nombres genéricos, descripciones cortas y argumentos sin `extra="forbid"`. Verificá que
    el log del `run_id` muestre la llamada con argumentos, resultado y duración, sin datos personales.
-9. **Unit test con `FakeLLM`** en `backend/tests/test_assistant_tools.py` y `backend/tests/test_agent.py`:
+9. **Unit test** en `backend/tests/test_<recorrido>_tools.py` ejecutando la tool con `build_registry([SPEC]).execute(...)` (sin loop, como en `test_tool_registry.py`) y, cuando exista el loop, con `FakeLLM` en `backend/tests/test_agent.py`:
    argumentos válidos, argumentos inválidos (error como tool result), permiso denegado, y un turno guionado donde
    el `FakeLLM` la invoca y la respuesta final usa su resultado. Ver Skill `mercanova-testing`.
 10. **Caso en el golden dataset**: agregá en `backend/tests/evals/golden.yaml` un caso donde la tool sea la

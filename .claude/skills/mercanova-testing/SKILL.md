@@ -15,7 +15,7 @@ Lo que depende del LLM se testea con `FakeLLM` (unit) y con el golden dataset (S
    | Cambió… | Archivo de test |
    |---|---|
    | un service (`backend/app/services/<x>.py`) | `backend/tests/test_<x>.py` |
-   | una tool del asistente (`backend/app/assistant/tools.py`) | `backend/tests/test_assistant_tools.py` |
+   | una tool del asistente (`backend/app/assistant/tools/<recorrido>_tools.py`) | `backend/tests/test_<recorrido>_tools.py` |
    | el loop o los guardrails (`agent.py`, `guardrails.py`) | `backend/tests/test_agent.py`, `backend/tests/test_guardrails.py` |
    | un endpoint (`backend/app/api/<x>.py`) | `backend/tests/test_api_<x>.py` |
    | el seed o el loader | `backend/tests/test_seed.py` |
@@ -24,14 +24,19 @@ Lo que depende del LLM se testea con `FakeLLM` (unit) y con el golden dataset (S
 2. **Escribí un caso positivo y al menos un caso de error.** Nombre del test en español, describiendo el
    comportamiento: `test_add_to_cart_rechaza_cantidad_mayor_al_stock`. Estructura Arrange / Act / Assert.
 
-3. **Usá las fixtures del proyecto** (`backend/tests/conftest.py`):
-   - Base: SQLite en memoria (`sqlite://` con `StaticPool`) y `Base.metadata.create_all`. Base limpia por test.
-     **Nunca** `var/mercanova.db`.
-   - Datos: fábricas chicas (`make_product(db, product_id="MN-TST-0001", price=100, stock={"WH-1": 3})`), no el
-     Excel entero. El Excel real se prueba solo en `test_seed.py`.
-   - API: `TestClient(create_app())` con `app.dependency_overrides` para la sesión de test.
-   - LLM: `FakeLLM`, que implementa `LLMClient` y devuelve respuestas guionadas (tool calls y respuesta final).
+3. **Usá las fixtures del proyecto** (ya existen, no las dupliques):
+   - `db_session` (`backend/tests/conftest.py`): SQLite en memoria con foreign keys y CHECKs activos, limpia en cada
+     test. **Nunca** `var/mercanova.db`.
+   - `client` / `app` (`conftest.py`): `TestClient` sobre `create_app(run_startup=False)` con `get_db` apuntando a la
+     base en memoria. Para un router nuevo, registralo en `create_app` y usá `client`.
+   - Datos: `make_product(db_session, "MN-TST-0001", price=100, stock={"WH-1": 3}, active=True)` de
+     `backend/tests/factories.py` (crea marca, depósito, precio e inventario coherentes). No cargues el Excel entero:
+     el Excel real se prueba solo en `test_seed.py` y `test_loader.py` (`DATASET_PATH` en `conftest.py`).
+   - LLM: `FakeLLM` de `backend/tests/fakes.py`. Guion con `FakeLLM.tool_call(name, args)`, `FakeLLM.final(json)` o
+     un `LLMError(...)` para probar retry y fallback; `llm.calls` registra lo que recibió el modelo.
      **Nunca Ollama ni OpenAI en unit tests**: si un test necesita red, va a `tests/evals/`.
+   - Tools sin el loop: `build_registry([...]).execute(name, args, ToolContext(db=db_session, session_id=..., run_id=...))`
+     (ver `test_tool_registry.py`).
    - Embeddings: vectores fijos por texto, para probar la búsqueda sin Ollama.
 
 4. **Cubrí siempre, si tu cambio toca esa zona:**

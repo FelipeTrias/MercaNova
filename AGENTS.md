@@ -43,19 +43,25 @@ el harness (loop, validaciones, retries, stop conditions) sea nuestro y lo podam
 backend/
   app/
     api/            routers FastAPI: validan entrada y llaman a services, sin lógica de negocio
-    db/             modelos SQLAlchemy y sesión
-    seed/           Excel -> SQLite (idempotente)
-    rag/            loader, document_builder, embeddings, vector_store, ingest (como la demo de clase)
-    services/       lógica de negocio pura: catalog, search, cart, checkout, orders, inventory
-    assistant/      llm_client, tools, agent, prompts, schemas, guardrails
+                    errors.py = DomainError → {detail, code, data}
+    schemas/        contrato de la API (common, catalog, commerce, chat) — espejo de docs/API.md
+    db/models/      SQLAlchemy por recorrido: catalog.py, commerce.py, chat.py; db/session.py = engine y get_db
+    seed/           loader.py (Excel → registros validados) y seed.py (→ SQLite, idempotente)
+    rag/            document_builder, embeddings, vector_store, ingest (el índice se arma desde SQLite, D-17)
+    services/       lógica de negocio pura: catalog, search, cart, checkout, orders, inventory; stock_rules.py
+    assistant/      llm_client (interfaz LLMClient), schemas (AssistantReply), agent, prompts, guardrails
+      tools/        base.py (ToolSpec, ToolRegistry) + un módulo de tools por recorrido
     observability/  logger JSON con run_id por turno
+    errors.py       jerarquía DomainError (D-19)
     config.py       Settings desde variables de entorno
-    main.py         create_app()
-  tests/            pytest (tests/evals/ = golden dataset)
+    main.py         create_app() + seed al arrancar
+  tests/            pytest; conftest.py (SQLite en memoria), factories.py, fakes.py (FakeLLM); evals/ = golden
 frontend/
-  src/api/          cliente HTTP tipado
-  src/...           componentes y páginas
-docs/               ARQUITECTURA, DECISIONES, MODELO_DATOS, REQUERIMIENTOS, CASOS_LIMITE,
+  src/api/          client.ts (helpers HTTP) y types.ts (espejo del contrato); un archivo por recorrido
+  src/components/   Layout (navegación + lugar del chat) y componentes compartidos
+  src/pages/        una página por pantalla, de cada recorrido
+  src/session.ts    session_id anónimo
+docs/               API, ARQUITECTURA, DECISIONES, MODELO_DATOS, REQUERIMIENTOS, CASOS_LIMITE,
                     EVALS_Y_OBSERVABILIDAD, USO_IA, letra/
 data/               dataset de la cátedra (solo lectura)
 .claude/skills/     Skills del equipo (mercanova-*)
@@ -115,26 +121,59 @@ Están en `.claude/skills/<nombre>/SKILL.md`. Claude Code las carga solo según 
 | `mercanova-run-evals` | Después de cambiar el prompt, las tools, el loop, los guardrails o el modelo, y cuando el asistente responde mal. |
 | `mercanova-decision-record` | Cada vez que se elige entre alternativas o se cambia una decisión ya registrada en `docs/DECISIONES.md`. |
 
-## 10. Flujo de trabajo del equipo
+## 10. Organización por recorridos (D-15)
+
+Trabajamos por recorridos del usuario (vertical slices), no por capas: cada integrante toca backend, IA, frontend,
+evals y docs de su recorrido.
+
+**Cronograma:** base común 26–27/11 (juntos) · recorridos en paralelo 28/11–3/12 · integración 4–5/12 (juntos: casos
+límite y clone limpio con Docker) · entrega 6–8/12 (PDF, video, ensayo de defensa).
+
+**Base común (ya hecha, se cambia solo con PR chico y aviso):** modelos y seed, `docs/API.md` + `app/schemas/` +
+`frontend/src/api/types.ts`, `app/errors.py`, `app/assistant/llm_client.py`, `app/assistant/tools/base.py`,
+`app/assistant/schemas.py`, `tests/conftest.py`, `tests/factories.py`, `tests/fakes.py`, `Layout` y rutas del frontend.
+
+| | 1. Descubrir | 2. Asistir | 3. Comprar |
+|---|---|---|---|
+| Backend | `services/catalog.py`, `api/catalog.py` (productos, filtros, ficha con specs, categorías, marcas, depósitos) | `api/chat.py` (sesión e historial), `api/voice.py`, `observability/` (logs con `run_id`) | `services/cart.py`, `checkout.py`, `orders.py`, `inventory.py` y sus routers (transacción, idempotencia, descuento de stock) |
+| IA | `rag/` (ingesta a Chroma, embeddings), `services/search.py`, `tools/catalog_tools.py`: `search_products`, `get_product_details` | `assistant/agent.py` (loop, stop conditions, retry, fallback), implementaciones de `LLMClient`, `prompts.py`, `guardrails.py` (entrada y salida), `tools/compare_tools.py`: `compare_products`, `get_related_products` | `tools/commerce_tools.py`: `get_price_and_stock`, `add_to_cart`, `view_cart`; guardrail de precios |
+| Frontend | Páginas de catálogo y ficha | Panel de chat, tarjetas, comparación, voz (micrófono) | Carrito, checkout, modal de confirmación, confirmación y órdenes |
+| Evals (`golden.yaml`) | Búsqueda, negaciones, presupuesto | Ambiguas, fuera de tema, prompt injection | Sin stock, precio, "agregame el segundo" |
+| Docs | `MODELO_DATOS.md` (catálogo), sección RAG de `ARQUITECTURA.md` | `ARQUITECTURA.md` (IA), `EVALS_Y_OBSERVABILIDAD.md` | `CASOS_LIMITE.md` (compra), secuencia de compra en `ARQUITECTURA.md` |
+
+**Ramas:** `feat/<recorrido>-<tema>`, por ejemplo `feat/descubrir-catalogo`, `feat/asistir-loop`,
+`feat/comprar-checkout`. PRs chicos (idealmente < 400 líneas).
+
+**Revisión cruzada rotativa:** Descubrir revisa los PRs de Asistir, Asistir revisa los de Comprar y Comprar revisa los
+de Descubrir. Así los tres leen todo el código antes de la defensa.
+
+**Puntos de contacto entre recorridos:** si necesitás algo de otro recorrido que todavía no existe, usá el contrato
+(schema, `ToolSpec`, `FakeLLM`, `make_product`) y no lo implementes vos. Si el contrato no alcanza, se cambia en un PR
+aparte que actualiza `docs/API.md` y `types.ts`.
+
+## 10.1 Flujo de trabajo del equipo
 
 Somos 3 y cada uno trabaja con su propio coding agent.
 
-1. Cada persona trabaja en su rama desde `main` actualizado: `feat/...`, `fix/...`, `docs/...`, `test/...`.
+1. Cada persona trabaja en la rama de su recorrido desde `main` actualizado (`feat/<recorrido>-...`; también
+   `fix/...`, `docs/...`, `test/...`).
 2. Commits chicos con prefijo y en español: `feat: ...`, `fix: ...`, `test: ...`, `docs: ...`, `chore: ...`.
 3. Antes de abrir un PR: correr `mercanova-testing` (todo en verde) y `mercanova-code-review` (sin bloqueantes).
 4. PR a `main`. **La CI tiene que estar en verde** (`.github/workflows/ci.yml`: pytest, lint, Vitest y build) y
-   **un compañero revisa el diff antes de mergear**, sin confiar a ciegas en lo que generó el agente. Nadie
-   mergea su propio PR sin revisión. Los evals contra el LLM no corren en CI: si el PR toca prompt, tools, loop,
+   **el compañero que te toca en la rotación revisa el diff antes de mergear**, sin confiar a ciegas en lo que generó
+   el agente. Nadie mergea su propio PR sin revisión. Los evals contra el LLM no corren en CI: si el PR toca prompt, tools, loop,
    guardrails o modelo, se corren a mano con `mercanova-run-evals` y se pega el resumen en el PR.
 5. Cada decisión técnica relevante pasa por `mercanova-decision-record`.
 6. Lo relevante del uso de IA (qué se le pidió al agente, qué se corrigió) se anota en `docs/USO_IA.md`.
 
 ## 11. Documentación viva
 
-Mantener al día, en el mismo PR que el cambio que los afecta:
+Mantener al día, en el mismo PR que el cambio que los afecta. **Cada uno actualiza las filas de su recorrido**
+(la columna/sección "Recorrido" de cada archivo dice de quién es cada fila):
 
 - **`docs/REQUERIMIENTOS.md`**: matriz RF/RNF → dónde está implementado → test → estado. **Se actualiza al cerrar
   cada fase** y cada vez que un cambio implementa, cubre con tests o rompe un requerimiento.
 - **`docs/CASOS_LIMITE.md`**: cada caso límite (RF-17) con comportamiento esperado y test. **Se actualiza al
   cerrar cada fase** y cada vez que se maneja un caso nuevo o se agrega su test.
+- `docs/API.md` (y `app/schemas/` + `frontend/src/api/types.ts`) cuando cambia un endpoint o un schema.
 - `docs/ARQUITECTURA.md`, `docs/MODELO_DATOS.md`, `docs/EVALS_Y_OBSERVABILIDAD.md` cuando cambia lo que describen.

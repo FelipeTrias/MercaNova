@@ -1,52 +1,53 @@
 # Matriz de trazabilidad de requerimientos
 
 Cada requerimiento de la letra → dónde está implementado → qué test lo cubre → estado.
-**Se actualiza al cerrar cada fase** (regla de `AGENTS.md`).
+**Se actualiza al cerrar cada etapa, y cada recorrido actualiza sus filas** (regla de `AGENTS.md`).
 
 Estados: **Completo** (implementado y con test) · **Parcial** (implementado en parte o sin test) · **Pendiente**.
+Recorridos: **D** = Descubrir · **A** = Asistir · **C** = Comprar · **Base** = base común · **Todos**.
 
-Última actualización: **Fase 0** — 2026-11-25.
+Última actualización: **Base común** — 2026-11-25.
 
 ## Requerimientos funcionales
 
-| ID | Requerimiento | Dónde se implementa | Test que lo cubre | Fase | Estado |
+| ID | Requerimiento | Recorrido | Dónde se implementa | Test que lo cubre | Estado |
 |---|---|---|---|---|---|
-| RF-01 | Catálogo de productos | `app/seed/`, `app/services/catalog.py`, `GET /api/products`, página Catálogo | `test_seed.py`, `test_api_products.py` | 1, 3 | Pendiente |
-| RF-02 | Búsqueda en lenguaje natural | `app/rag/`, `app/services/search.py`, tool `search_products` | `test_search.py`, golden dataset | 4 | Pendiente |
-| RF-03 | Asistente inteligente | `app/assistant/agent.py`, `POST /api/chat`, panel de chat | `test_agent.py` (FakeLLM), golden dataset | 4 | Pendiente |
-| RF-04 | Recomendaciones explicadas | `app/assistant/schemas.py` (`recommended_product_ids`), `prompts.py`, tarjetas en el chat | `test_agent.py`, golden dataset | 4 | Pendiente |
-| RF-05 | Aclaraciones | Structured output (`needs_clarification`), `prompts.py` | golden dataset (casos ambiguos) | 4 | Pendiente |
-| RF-06 | Comparación | tool `compare_products`, vista de comparación en el chat | `test_assistant_tools.py`, golden dataset | 4 | Pendiente |
-| RF-07 | Información actual (precio, stock) | tool `get_price_and_stock` (D-11), índice sin precio ni stock (D-06), guardrail de salida | `test_guardrails.py`, golden dataset (grounding) | 4 | Pendiente |
-| RF-08 | Entrada por voz | `POST /api/voice/transcribe` (faster-whisper), botón de micrófono | `test_api_voice.py` | 5 | Pendiente |
-| RF-09 | Carrito | `app/services/cart.py`, `/api/cart`, página Carrito | `test_cart.py` | 2, 3 | Pendiente |
-| RF-10 | Validación de disponibilidad | `app/services/cart.py`, `app/services/inventory.py` | `test_cart.py`, `test_checkout.py` | 2 | Pendiente |
-| RF-11 | Checkout | `app/services/checkout.py`, `POST /api/checkout/preview`, página Checkout | `test_checkout.py` | 2, 3 | Pendiente |
-| RF-12 | Confirmación explícita | `confirmation_token`, modal "Confirmar compra", sin tool de órdenes (D-12) | `test_checkout.py`, `test_assistant_tools.py` | 2, 3 | Pendiente |
-| RF-13 | Compra ficticia | `POST /api/orders` con método de pago ficticio, sin datos de tarjeta | `test_orders.py` | 2 | Pendiente |
-| RF-14 | Orden con identificador | `app/services/orders.py` (`MN-ORD-000123`), pantalla de confirmación | `test_orders.py` | 2, 3 | Pendiente |
-| RF-15 | Actualización de estado | Descuento atómico de stock en la transacción de la orden (D-13) | `test_orders.py`, `test_inventory.py` | 2 | Pendiente |
-| RF-16 | Historial de órdenes | `GET /api/orders`, página Órdenes | `test_orders.py` | 2, 3 | Pendiente |
-| RF-17 | Casos límite | Ver [`CASOS_LIMITE.md`](CASOS_LIMITE.md) | Ver `CASOS_LIMITE.md` | 1 a 6 | Parcial |
-| RF-18 | No invención de información | Tools contra SQLite, guardrails (`app/assistant/guardrails.py`), tarjetas con datos de la API | `test_guardrails.py`, golden dataset (grounding) | 4 | Pendiente |
+| RF-01 | Catálogo de productos | Base + D | Hecho: modelos `db/models/catalog.py`, `seed/` (360 productos). Falta: `services/catalog.py`, `GET /api/products`, página Catálogo | `test_seed.py`, `test_loader.py` · pendiente `test_api_catalog.py` | Parcial |
+| RF-02 | Búsqueda en lenguaje natural | D | `rag/`, `services/search.py`, tool `search_products` | `test_search.py`, golden dataset | Pendiente |
+| RF-03 | Asistente inteligente | A | Hecho: contratos `LLMClient`, `ToolRegistry`, `AssistantReply`. Falta: `assistant/agent.py`, `POST /api/chat`, panel de chat | `test_llm_contract.py`, `test_tool_registry.py` · pendiente `test_agent.py` | Parcial |
+| RF-04 | Recomendaciones explicadas | A | `AssistantReply.recommended_product_ids`, `prompts.py`, tarjetas en el chat | `test_llm_contract.py` · pendiente `test_agent.py`, golden | Pendiente |
+| RF-05 | Aclaraciones | A | `AssistantReply.needs_clarification` + `clarification_question` (validados juntos), `prompts.py` | `test_llm_contract.py` · pendiente golden (ambiguas) | Pendiente |
+| RF-06 | Comparación | A | tool `compare_products`, `ChatResponse.comparison` armada por el backend, vista en el chat | pendiente `test_compare_tools.py`, golden | Pendiente |
+| RF-07 | Información actual (precio, stock) | C + D | tool `get_price_and_stock` (D-11), índice sin precio ni stock (D-06), guardrail de precios | pendiente `test_commerce_tools.py`, `test_guardrails.py`, golden (grounding) | Pendiente |
+| RF-08 | Entrada por voz | A | `POST /api/voice/transcribe` (faster-whisper), botón de micrófono | pendiente `test_api_voice.py` | Pendiente |
+| RF-09 | Carrito | C | Hecho: tablas `carts`/`cart_items`, schemas. Falta: `services/cart.py`, `/api/cart`, página Carrito | `test_schemas.py` · pendiente `test_cart.py` | Parcial |
+| RF-10 | Validación de disponibilidad | C | Hecho: CHECK en `inventory` (sin negativos, invariante). Falta: validación en `services/cart.py` e `inventory.py` | `test_models.py` · pendiente `test_cart.py`, `test_checkout.py` | Parcial |
+| RF-11 | Checkout | C | `services/checkout.py`, `POST /api/checkout/preview`, página Checkout | pendiente `test_checkout.py` | Pendiente |
+| RF-12 | Confirmación explícita | C | `confirmation_token` (tabla `checkout_previews`), modal "Confirmar compra", sin tool de órdenes (D-12) | pendiente `test_checkout.py` | Pendiente |
+| RF-13 | Compra ficticia | C | Hecho: `CreateOrderRequest` solo acepta `payment_method: "fictitious"` y rechaza campos de tarjeta. Falta: `POST /api/orders` | `test_schemas.py` · pendiente `test_orders.py` | Parcial |
+| RF-14 | Orden con identificador | C | `orders.order_number` (`MN-ORD-000123`), pantalla de confirmación | pendiente `test_orders.py` | Pendiente |
+| RF-15 | Actualización de estado | C | Descuento atómico en la transacción de la orden (D-13) | pendiente `test_orders.py`, `test_inventory.py` | Pendiente |
+| RF-16 | Historial de órdenes | C | `GET /api/orders`, página Órdenes | pendiente `test_orders.py` | Pendiente |
+| RF-17 | Casos límite | Todos | Ver [`CASOS_LIMITE.md`](CASOS_LIMITE.md) | Ver `CASOS_LIMITE.md` | Parcial |
+| RF-18 | No invención de información | A + C | Tools contra SQLite, `AssistantReply` sin campos de precio, guardrails, tarjetas con datos de la API | `test_llm_contract.py` · pendiente `test_guardrails.py`, golden | Pendiente |
 
 ## Requerimientos no funcionales
 
-| ID | Requerimiento | Dónde se implementa | Test / evidencia | Fase | Estado |
+| ID | Requerimiento | Recorrido | Dónde se implementa | Test / evidencia | Estado |
 |---|---|---|---|---|---|
-| RNF-01 | Ejecución local | `docker-compose.yml`, README | `docker compose up` levanta ollama, backend y frontend (verificado en Fase 0) | 0, 6 | Parcial |
-| RNF-02 | Docker | `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile` | Healthchecks de `ollama` y `backend` | 0 | Parcial |
-| RNF-03 | Configuración por entorno | `app/config.py` (Settings), `.env.example`, `.gitignore` | `test_health.py::test_settings_*` | 0 | Completo |
-| RNF-04 | Robustez | Excepciones por módulo, transacciones con rollback, fallback del LLM | `frontend/src/App.test.tsx` (backend caído), tests de rollback y fallback | 2, 4, 6 | Parcial |
-| RNF-05 | Testing | pytest + Vitest, CI con GitHub Actions (D-14), Skill `mercanova-testing`, golden dataset manual | `uv run pytest`, `npm test`, CI en cada PR | todas | Parcial |
-| RNF-06 | Mantenibilidad | Capas de `AGENTS.md`, `docs/DECISIONES.md`, Skill `mercanova-code-review` | Revisión de PRs | todas | Parcial |
-| RNF-07 | Reproducibilidad | `uv.lock`, `package-lock.json`, imágenes con versión fija, README | Prueba desde un clone limpio | 6 | Parcial |
+| RNF-01 | Ejecución local | Todos | `docker-compose.yml`, README | `docker compose up`: ollama, backend (con seed al arrancar) y frontend healthy | Parcial |
+| RNF-02 | Docker | Todos | `docker-compose.yml`, Dockerfiles, volúmenes `backend-data` y `ollama-models` | Healthchecks de `ollama` y `backend` | Parcial |
+| RNF-03 | Configuración por entorno | Base | `app/config.py`, `.env.example`, `.gitignore` | `test_health.py::test_settings_*` | Completo |
+| RNF-04 | Robustez | Todos | `DomainError` + handlers (500 sin detalles), `ToolRegistry.execute` nunca lanza, rollback del seed, CHECK de stock | `test_api_errors.py`, `test_tool_registry.py`, `test_seed.py`, `App.test.tsx` | Parcial |
+| RNF-05 | Testing | Todos | pytest + Vitest, CI (D-14), fixtures compartidas, `FakeLLM` | CI en cada PR: 76 tests backend, 7 frontend | Parcial |
+| RNF-06 | Mantenibilidad | Todos | Capas y archivos por recorrido (`AGENTS.md`), `DECISIONES.md`, `mercanova-code-review` | Revisión cruzada de PRs | Parcial |
+| RNF-07 | Reproducibilidad | Todos | `uv.lock`, `package-lock.json`, imágenes con versión fija, seed idempotente | Prueba desde un clone limpio (integración) | Parcial |
 
 ## Otros requisitos de la letra
 
-| Sección | Requisito | Dónde | Estado |
-|---|---|---|---|
-| 5 | Frontend completo (texto, voz, productos, recomendaciones, carrito, checkout, confirmación, órdenes) | `frontend/` | Pendiente (Fase 0: pantalla de estado) |
-| 10 | `AGENTS.md` + al menos 2 Skills versionadas | `AGENTS.md`, `.claude/skills/mercanova-*` (5 Skills) | Completo |
-| 11.1 | Documento técnico PDF | `docs/` como insumo | Pendiente |
-| 11.3 | Video de demostración (~5 min) | — | Pendiente |
+| Sección | Requisito | Recorrido | Dónde | Estado |
+|---|---|---|---|---|
+| 5 | Frontend completo | Todos | Hecho: `Layout`, rutas y placeholders por recorrido. Falta cada pantalla | Parcial |
+| 10 | `AGENTS.md` + al menos 2 Skills versionadas | Base | `AGENTS.md`, `.claude/skills/mercanova-*` (5 Skills) | Completo |
+| 11.1 | Documento técnico PDF | Todos | `docs/` como insumo | Pendiente |
+| 11.3 | Video de demostración (~5 min) | Todos | — | Pendiente |

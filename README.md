@@ -8,7 +8,8 @@ un asistente de IA busca en el catálogo real, recomienda explicando por qué, p
 Después el usuario arma el carrito, hace un checkout ficticio, confirma explícitamente y se genera una orden
 que descuenta el stock.
 
-> Estado: **Fase 0 — esqueleto** (backend `/api/health`, frontend básico, Docker Compose).
+> Estado: **base común** lista (modelos, seed del Excel, contratos de API, tools y LLM, estructura del frontend).
+> Siguiente: tres recorridos en paralelo — Descubrir, Asistir y Comprar (ver `AGENTS.md` §10).
 
 ## Requisitos
 
@@ -31,6 +32,9 @@ docker compose up --build
 
 La primera vez el servicio `ollama-init` descarga los modelos configurados (puede tardar varios minutos según
 la conexión). Quedan guardados en el volumen `ollama-models` y no se vuelven a descargar.
+
+Al arrancar, el backend crea las tablas y carga el Excel en SQLite si la base está vacía. Para recargar el catálogo
+desde cero: `cd backend && uv run python -m app.seed --reset` (borra también carritos y órdenes de prueba).
 
 Para borrar todo, incluida la base de datos y los modelos: `docker compose down -v`.
 
@@ -83,6 +87,7 @@ docs/       arquitectura, decisiones, modelo de datos, evals, uso de IA y la let
 - [AGENTS.md](AGENTS.md): reglas del proyecto para personas y coding agents.
 - [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md): componentes, responsabilidades y diagramas.
 - [docs/DECISIONES.md](docs/DECISIONES.md): decisiones de diseño con alternativas y trade-offs.
+- [docs/API.md](docs/API.md): contrato de la API y de las interfaces internas del asistente.
 - [docs/MODELO_DATOS.md](docs/MODELO_DATOS.md): tablas y datos agregados.
 - [docs/REQUERIMIENTOS.md](docs/REQUERIMIENTOS.md): matriz de trazabilidad RF/RNF → implementación → test → estado.
 - [docs/CASOS_LIMITE.md](docs/CASOS_LIMITE.md): casos límite con comportamiento esperado y test.

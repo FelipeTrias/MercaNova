@@ -181,3 +181,76 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
 - **Trade-offs:** una regresión de comportamiento del modelo no la detecta la CI; depende de que el equipo corra
   los evals después de tocar prompt, tools, loop, guardrails o modelo (lo pide la Skill y el checklist de review).
   Como el repo es privado, el badge solo lo ven quienes tienen acceso.
+
+## D-15 · Trabajo por recorridos del usuario (vertical slices) con una base común de contratos
+
+- **Fecha:** 2026-11-25 · **Estado:** Vigente · **Relacionado:** `AGENTS.md` §10, `docs/API.md`, plan de fases 1 a 6
+- **Problema:** el plan original iba por capas (fase 1 datos, fase 2 compra, fase 3 frontend, fase 4 IA…). Con 3
+  integrantes eso deja a cada uno en una capa: nadie toca backend, IA y frontend a la vez, y la IA llega recién al
+  final. En la defensa los tres tienen que poder explicar todo.
+- **Alternativas:** (a) seguir por capas y fases secuenciales; (b) repartir por capas en paralelo (uno backend, uno
+  IA, uno frontend); (c) repartir por recorridos del usuario (Descubrir, Asistir, Comprar), cada uno de punta a punta,
+  después de fijar una base común.
+- **Decisión:** (c). Primero la **base común** (26 y 27/11): modelos y seed (ex Fase 1), contrato de la API
+  (`docs/API.md` + `app/schemas/` + `frontend/src/api/types.ts`), interfaz de tools (`ToolSpec`/`ToolRegistry`,
+  testeable con `FakeLLM` sin el loop), interfaz `LLMClient` y estructura de rutas del frontend. Después, del 28/11
+  al 3/12, tres recorridos en paralelo en ramas `feat/<recorrido>-...`, con revisión cruzada rotativa
+  (Descubrir revisa Asistir, Asistir revisa Comprar, Comprar revisa Descubrir). Cierre conjunto el 4 y 5/12
+  (integración, casos límite, clone limpio con Docker) y entrega el 6 a 8/12.
+- **Justificación:** cada recorrido entrega valor visible de punta a punta y se puede probar solo; los contratos
+  fijados al principio permiten avanzar sin esperar a los otros. Los archivos están separados por recorrido
+  (modelos, schemas, módulos de tools, páginas) para minimizar conflictos de merge. La revisión rotativa hace que los
+  tres lean todo el código.
+- **Trade-offs:** si un contrato estaba mal pensado, cambiarlo afecta a otro recorrido: se cambia en un PR chico que
+  actualiza `docs/API.md` y `types.ts` y se avisa. El recorrido Asistir depende de las tools de los otros dos para
+  sus pruebas de punta a punta; mientras tanto usa `FakeLLM` y tools de prueba.
+
+## D-16 · Dinero en centavos enteros; la API expone USD con dos decimales
+
+- **Fecha:** 2026-11-25 · **Estado:** Vigente · **Relacionado:** RF-09, RF-11, RF-14, `app/services/stock_rules.py`, tabla `prices`
+- **Problema:** sumar precios con `float` acumula errores de redondeo (0.1 + 0.2 ≠ 0.3) en totales y órdenes.
+- **Alternativas:** (a) `float` en todos lados; (b) `Numeric`/`Decimal` en SQLite; (c) enteros en centavos en la
+  base y en los cálculos, USD solo al exponer.
+- **Decisión:** (c). `prices`, `orders` y `order_items` guardan `*_cents`; `to_cents` y `from_cents` convierten en
+  el borde (seed y schemas de respuesta).
+- **Justificación:** SQLite no tiene un tipo decimal nativo (SQLAlchemy avisa y lo guarda como float); con enteros
+  las sumas son exactas y las comparaciones de "¿cambió el precio?" son por igualdad.
+- **Trade-offs:** hay que acordarse de convertir en el borde; los helpers y los tests de `to_cents` lo cubren.
+
+## D-17 · El Excel se carga una sola vez a SQLite; el índice RAG se construye desde SQLite
+
+- **Fecha:** 2026-11-25 · **Estado:** Vigente · **Relacionado:** RF-01, RF-07, `app/seed/loader.py`, `app/rag/`
+- **Problema:** en la demo de clase el loader del RAG lee el Excel directamente. Nosotros tenemos además una base
+  operacional: si el RAG y la base leen el Excel por separado, pueden quedar desalineados.
+- **Alternativas:** (a) el RAG lee el Excel y la base también; (b) el Excel entra una sola vez (seed) y todo lo
+  demás, incluido el índice, lee de SQLite.
+- **Decisión:** (b). `app/seed/loader.py` es la única puerta de entrada del Excel, con todas las validaciones del
+  estilo de la demo (hojas, columnas requeridas, filas con número de fila, duplicados, referencias e invariante de
+  stock). El recorrido Descubrir construye los documentos del índice a partir de las tablas `products` y
+  `product_specs`.
+- **Justificación:** una sola fuente de verdad; el índice siempre tiene exactamente los productos de la base.
+- **Trade-offs:** el módulo `rag/loader.py` de la demo pasa a ser `seed/loader.py`; lo explicamos en la defensa.
+
+## D-18 · Esquema creado con `create_all`, sin migraciones
+
+- **Fecha:** 2026-11-25 · **Estado:** Vigente · **Relacionado:** `app/db/session.py`, RNF-07
+- **Problema:** cómo crear y evolucionar el esquema de SQLite.
+- **Alternativas:** (a) Alembic con migraciones versionadas; (b) `Base.metadata.create_all` al arrancar.
+- **Decisión:** (b). Si el esquema cambia durante el desarrollo, se recrea la base con
+  `uv run python -m app.seed --reset` o `docker compose down -v`.
+- **Justificación:** es un prototipo sin datos productivos que preservar; el seed reconstruye todo en segundos.
+- **Trade-offs:** cambiar el esquema borra órdenes y carritos de prueba. Para producción haría falta Alembic.
+
+## D-19 · Jerarquía común de errores de dominio para la API y las tools
+
+- **Fecha:** 2026-11-25 · **Estado:** Vigente · **Relacionado:** RF-17, RNF-04, `app/errors.py`, `app/api/errors.py`, `app/assistant/tools/base.py`
+- **Problema:** el mismo error de negocio ("solo hay 2 unidades") tiene que llegar bien al usuario por la UI y al
+  modelo como tool result, sin que cada recorrido invente su formato.
+- **Alternativas:** (a) cada router arma su `HTTPException` y cada tool su dict de error; (b) una excepción base
+  `DomainError` con `code`, `status_code` y `data`, y dos traductores comunes.
+- **Decisión:** (b). Los services lanzan subclases de `DomainError` (una por módulo, como en la demo); el handler de
+  FastAPI la convierte en `{detail, code, data}` y `ToolRegistry.execute` en `{"error", "code"}` para el modelo.
+  Los errores inesperados dan 500 genérico o `TOOL_INTERNAL_ERROR`, sin filtrar detalles internos.
+- **Justificación:** un solo lugar decide el formato; el frontend puede reaccionar por `code` y el modelo recibe el
+  mismo mensaje en español que vería el usuario.
+- **Trade-offs:** los services quedan acoplados a una jerarquía común (`app/errors.py`), aceptable para este tamaño.
