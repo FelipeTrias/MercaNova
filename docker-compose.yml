@@ -1,0 +1,70 @@
+# MercaNova: todo se levanta con `docker compose up --build`.
+# Las variables se leen de .env (copiar desde .env.example). Ver README.md.
+
+services:
+  # Servidor de modelos local (LLM + embeddings).
+  ollama:
+    image: ollama/ollama:0.40.17
+    volumes:
+      - ollama-models:/root/.ollama
+    ports:
+      - "11434:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  # Descarga una sola vez los modelos configurados (quedan en el volumen ollama-models).
+  ollama-init:
+    image: ollama/ollama:0.40.17
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "ollama pull ${LLM_MODEL:-qwen2.5:7b} && ollama pull ${EMBEDDING_MODEL:-bge-m3}"
+    restart: "no"
+
+  # API FastAPI. Base SQLite e índice de Chroma persisten en el volumen backend-data.
+  backend:
+    build: ./backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # Valores propios de la red de Docker: pisan lo que diga .env para desarrollo local.
+      OLLAMA_BASE_URL: http://ollama:11434
+      DATABASE_URL: sqlite:////app/var/mercanova.db
+      CHROMA_PATH: /app/var/chroma
+      DATASET_PATH: /app/data/MercaNova_dataset_obligatorio_2.xlsx
+    volumes:
+      - backend-data:/app/var
+      - ./data:/app/data:ro
+    ports:
+      - "8000:8000"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  # Build de Vite servido por nginx, que además hace de proxy de /api al backend.
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  ollama-models:
+  backend-data:

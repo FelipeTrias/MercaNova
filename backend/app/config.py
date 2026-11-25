@@ -1,0 +1,51 @@
+"""Configuración de la aplicación leída desde variables de entorno (.env)."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+APP_NAME = "MercaNova"
+APP_VERSION = "0.1.0"
+
+
+class Settings(BaseSettings):
+    """Variables de entorno de MercaNova; cada una está documentada en .env.example."""
+
+    model_config = SettingsConfigDict(env_file=("../.env", ".env"), env_file_encoding="utf-8", extra="ignore")
+
+    # LLM
+    llm_provider: Literal["ollama", "openai"] = "ollama"
+    ollama_base_url: str = "http://localhost:11434"
+    llm_model: str = "qwen2.5:7b"
+    embedding_model: str = "bge-m3"
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4o-mini"
+
+    # Voz
+    whisper_model: str = "small"
+
+    # Persistencia
+    database_url: str = "sqlite:///./var/mercanova.db"
+    chroma_path: str = "./var/chroma"
+    dataset_path: str = "../data/MercaNova_dataset_obligatorio_2.xlsx"
+
+    # Harness del agente (stop conditions)
+    max_agent_steps: int = Field(default=6, ge=1, le=20)
+    agent_timeout_seconds: int = Field(default=120, ge=5, le=600)
+    agent_max_tokens: int = Field(default=12000, ge=500)
+    chat_history_turns: int = Field(default=6, ge=1, le=50)
+
+    # Checkout
+    checkout_token_ttl_seconds: int = Field(default=600, ge=30)
+
+    # Observabilidad
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+
+# Devuelve la configuración cacheada para no releer el entorno en cada request.
+@lru_cache
+def get_settings() -> Settings:
+    """Devuelve la instancia única de Settings."""
+    return Settings()
