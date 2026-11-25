@@ -5,7 +5,9 @@ description = "Backend de MercaNova: API de e-commerce y asistente de compras co
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.165.0",
+    "openpyxl>=3.1.5",
     "pydantic-settings>=2.16.3",
+    "sqlalchemy>=2.1.9",
     "uvicorn[standard]>=0.54.0",
 ]
 

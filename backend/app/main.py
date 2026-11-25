@@ -1,18 +1,43 @@
 """Punto de entrada de la API de MercaNova (FastAPI)."""
 
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
+from sqlalchemy.orm import Session
 
 from app.api import health
-from app.config import APP_NAME, APP_VERSION
+from app.api.errors import register_error_handlers
+from app.config import APP_NAME, APP_VERSION, get_settings
+from app.db.session import get_engine, init_db
+from app.seed.seed import run_seed
 
 API_PREFIX = "/api"
 
+logger = logging.getLogger("mercanova")
+
+
+# Al arrancar: crea las tablas y carga el Excel si la base está vacía (idempotente).
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Inicializa la base antes de aceptar requests."""
+    logging.basicConfig(level=get_settings().log_level, format="%(levelname)s %(name)s %(message)s")
+    engine = get_engine()
+    init_db(engine)
+    with Session(engine) as session:
+        result = run_seed(session, get_settings().dataset_path)
+    logger.info("Seed al arrancar: %s", result.status)
+    yield
+
 
 # Arma la aplicación FastAPI y registra los routers bajo /api.
-def create_app() -> FastAPI:
-    """Crea la aplicación con todos sus routers."""
-    app = FastAPI(title=f"{APP_NAME} API", version=APP_VERSION)
+def create_app(run_startup: bool = True) -> FastAPI:
+    """Crea la aplicación; con run_startup=False (tests) no toca la base real al arrancar."""
+    app = FastAPI(title=f"{APP_NAME} API", version=APP_VERSION, lifespan=lifespan if run_startup else None)
+    register_error_handlers(app)
     app.include_router(health.router, prefix=API_PREFIX)
+    # Cada recorrido registra acá su router: catalog (Descubrir), chat/voice (Asistir), cart/checkout/orders (Comprar).
     return app
 
 
