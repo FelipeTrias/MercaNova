@@ -69,7 +69,7 @@ backend/    API FastAPI (api, services, db, seed, rag, assistant, observability)
 frontend/   React + Vite + TypeScript + Tailwind, servido por nginx en Docker
 data/       dataset de la cátedra (Excel)
 docs/       arquitectura, decisiones, modelo de datos, evals, uso de IA y la letra
-.claude/    Skills versionadas del coding agent
+.claude/    Skills del equipo para el coding agent (mercanova-*)
 ```
 
 ## Documentación
@@ -78,5 +78,7 @@ docs/       arquitectura, decisiones, modelo de datos, evals, uso de IA y la let
 - [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md): componentes, responsabilidades y diagramas.
 - [docs/DECISIONES.md](docs/DECISIONES.md): decisiones de diseño con alternativas y trade-offs.
 - [docs/MODELO_DATOS.md](docs/MODELO_DATOS.md): tablas y datos agregados.
+- [docs/REQUERIMIENTOS.md](docs/REQUERIMIENTOS.md): matriz de trazabilidad RF/RNF → implementación → test → estado.
+- [docs/CASOS_LIMITE.md](docs/CASOS_LIMITE.md): casos límite con comportamiento esperado y test.
 - [docs/EVALS_Y_OBSERVABILIDAD.md](docs/EVALS_Y_OBSERVABILIDAD.md): golden dataset, métricas y logs.
 - [docs/USO_IA.md](docs/USO_IA.md): registro del uso del coding agent.

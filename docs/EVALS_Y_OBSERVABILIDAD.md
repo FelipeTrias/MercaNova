@@ -21,3 +21,11 @@ corresponde pedir aclaración.
 
 Logs JSON con un `run_id` por turno del chat: cada tool call con argumentos, resultado, duración y errores,
 sin secretos ni datos personales. Comparación de MLflow y Langfuse y justificación de la herramienta elegida.
+
+## Resultados
+
+Una fila por corrida relevante del golden dataset (Skill `mercanova-run-evals`).
+
+| Fecha | Modelo | Proveedor | Commit | Task success | Tool accuracy | Grounding | Latencia p50/p95 | Observaciones |
+|---|---|---|---|---|---|---|---|---|
+| _(sin corridas todavía: se completa en la Fase 4)_ | | | | | | | | |
