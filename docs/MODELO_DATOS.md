@@ -21,7 +21,8 @@
 Observaciones verificadas al inspeccionar el Excel:
 
 - En las 1800 filas de `Inventory` se cumple `available_qty = on_hand_qty - reserved_qty`. La compra mantiene
-  ese invariante (descuenta `on_hand_qty` y `available_qty` juntos).
+  ese invariante: descuenta `on_hand_qty` y `available_qty` juntos, repartido entre depósitos (ver D-13 en
+  `docs/DECISIONES.md`).
 - 22 productos tienen 0 disponible sumando los 5 depósitos: sirven para los casos límite de sin stock.
 - `image_url` apunta a imágenes de placeholder (`placehold.co`).
 
