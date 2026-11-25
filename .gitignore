@@ -1,0 +1,42 @@
+# Secretos
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Datos generados en runtime
+*.db
+*.db-journal
+*.sqlite3
+backend/var/
+chroma/
+
+# Frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+coverage/
+
+# Resultados de evals
+backend/tests/evals/results/
+
+# Editor / SO
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+
+# Claude Code: config personal (las Skills de .claude/skills sí se versionan)
+.claude/settings.local.json

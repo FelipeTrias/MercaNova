@@ -1,0 +1,32 @@
+# Uso de IA en el desarrollo
+
+La letra pide citar las herramientas de IA utilizadas y el contexto de uso. Este registro se completa en cada fase.
+
+## Herramientas
+
+- **Claude Code** (Anthropic) como coding agent, guiado por `AGENTS.md` y las 5 Skills del equipo en
+  `.claude/skills/mercanova-*`.
+
+## Cómo lo usamos
+
+- Le pasamos un prompt con la letra resumida, el stack decidido, los apuntes de clase y un plan en fases (0 a 6).
+- Trabaja **una fase por vez**: implementa, corre los tests, hace commit y se detiene. El equipo revisa el diff,
+  prueba la app y recién ahí autoriza la fase siguiente.
+- Antes de empezar, el agente leyó la letra completa, inspeccionó el dataset y planteó dudas y desacuerdos. Las
+  que aceptamos quedaron como decisiones en `docs/DECISIONES.md` (D-11, D-12 y D-13).
+- Le pedimos investigar Skills externas populares (obra/superpowers, addyosmani/agent-skills, anthropics/skills).
+  Decidimos **no** incorporarlas: la letra valora Skills propias del proyecto, y las genéricas suman texto que no
+  aporta a MercaNova.
+
+## Revisión y validación
+
+- Revisión del diff de cada fase con la Skill `mercanova-code-review` y revisión de un compañero en el PR.
+- Tests automáticos (`uv run pytest`, `npm test`) obligatorios en cada fase (Skill `mercanova-testing`).
+- Prueba manual levantando la app con `docker compose up`.
+- Trazabilidad de requerimientos y casos límite en `docs/REQUERIMIENTOS.md` y `docs/CASOS_LIMITE.md`.
+
+## Registro por fase
+
+| Fase | Qué generó el agente | Qué revisó / cambió el equipo |
+|---|---|---|
+| 0 — Esqueleto | Estructura de carpetas, AGENTS.md, CLAUDE.md, Docker Compose, `/api/health`, frontend base, docs iniciales. | Pidió renombrar las Skills con prefijo `mercanova-` y sumar `mercanova-run-evals` y `mercanova-decision-record`; aprobó D-11, D-12 y D-13; pidió agregar la matriz de trazabilidad y el documento de casos límite. |

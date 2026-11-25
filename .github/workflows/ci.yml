@@ -1,0 +1,63 @@
+# CI de MercaNova: tests del backend (pytest, con FakeLLM y sin Ollama) y del frontend (Vitest) en cada PR a main.
+# Los evals contra un LLM real NO corren acá: son manuales con la Skill mercanova-run-evals (ver D-14).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Puerto cerrado a propósito: si un unit test intentara llamar a Ollama, falla en vez de colgarse.
+      OLLAMA_BASE_URL: http://127.0.0.1:9
+      LLM_PROVIDER: ollama
+      OPENAI_API_KEY: ""
+    steps:
+      - uses: actions/checkout@v7
+      # setup-uv no publica tags de versión mayor (@v10 no existe): se fija la versión exacta.
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.12.8"   # misma versión de uv que el Dockerfile del backend
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Instalar dependencias (uv.lock exacto)
+        run: uv sync --frozen
+      - name: Correr tests
+        run: uv run pytest
+
+  frontend:
+    name: Frontend (lint, Vitest, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build

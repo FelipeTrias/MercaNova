@@ -1,0 +1,6 @@
+# Fin de línea LF en todo el repo (evita CRLF dentro de los contenedores al clonar en Windows).
+* text=auto eol=lf
+*.xlsx binary
+*.pdf binary
+*.png binary
+*.svg text eol=lf
