@@ -77,20 +77,30 @@ sequenceDiagram
     L->>M: mensaje de tool con {"result"} o {"error"}
 ```
 
-## Harness del agente: pendientes acordados para el PR B
+## Harness del agente (implementado en el PR B de Asistir)
 
-- **Retry en tools:** reintento con límite ante errores transitorios solo en tools de **solo lectura**
-  (`search_products`, `get_product_details`, `get_price_and_stock`, `compare_products`, `get_related_products`).
-  **Nunca** en tools que modifican estado (`add_to_cart`), para no duplicar el efecto.
-- **Fallback parcial:** si `get_price_and_stock` obtiene el precio pero no el stock, devuelve el precio igual con el stock
-  marcado como no verificado, y el asistente lo dice ("no pude verificar el stock, el precio es X").
-- **IDs e idioma resueltos en código, no solo en el prompt** (pedido del equipo a partir de D-20):
-  - el structured output exige IDs cuando hay recomendación: si `message` recomienda productos, `recommended_product_ids`
-    no puede venir vacío (validación del schema); si no valida, se reintenta una vez pidiendo el formato y después fallback;
-  - un guardrail detecta la respuesta en inglés cuando el usuario escribió en español y reintenta una vez;
-  - se registra como decisión con `mercanova-decision-record`.
-- **Deadline del turno:** el loop pasa a cada llamada `timeout_seconds = min(LLM_TIMEOUT_SECONDS, tiempo restante del turno)`,
-  para que los reintentos del `RetryingLLMClient` no superen `AGENT_TIMEOUT_SECONDS`.
+`app/assistant/agent.py` (`ShoppingAgent.run_turn`). El modelo propone; el software valida, ejecuta y corta (D-10).
+
+| Mecanismo | Cómo | Dónde | Por qué |
+|---|---|---|---|
+| Contexto mínimo | System prompt corto + resumen de los productos mostrados + últimos `CHAT_HISTORY_TURNS` (3) turnos, solo texto + mensaje actual. Resultados de tools compactados según `ToolSpec.model_fields` y red de seguridad (listas a 5, textos a 300, 3000 caracteres) | `context.py`, `chat_history.py` | En CPU cada token cuesta (D-22) |
+| Permisos por rol | El modelo solo recibe los schemas del rol `customer`; `execute` vuelve a verificar el rol | `tools/base.py` | Mínimo privilegio (D-12): nunca tools de administración ni de órdenes |
+| Validación de argumentos | Pydantic estricto (`extra="forbid"`) antes de ejecutar | `tools/base.py` | El modelo inventa categorías o tipos (D-20) |
+| Errores de tools | Vuelven al modelo como `{"error", "code"}` para que los explique | `tools/base.py`, `agent.py` | No inventar el dato que faltó (D-19) |
+| Retry de tools | Hasta 3 intentos ante `TOOL_INTERNAL_ERROR`/`SERVICE_UNAVAILABLE`, **solo** si `read_only=True` | `agent.py` | Nunca duplicar un `add_to_cart` |
+| Retry del LLM | `RetryingLLMClient`: 3 intentos ante fallas transitorias, dentro del presupuesto de tiempo de la llamada | `llm_client.py` | Fallas de red u Ollama ocupado |
+| Stop: pasos | `MAX_AGENT_STEPS` (6) llamadas al LLM por turno, contando la final y la corrección | `agent.py` | Evitar loops de tools |
+| Stop: tiempo | `AGENT_TIMEOUT_SECONDS` (150); cada llamada recibe `min(LLM_TIMEOUT_SECONDS (60), tiempo restante)` | `agent.py` | Medido en CPU (D-21) |
+| Stop: tokens | `AGENT_MAX_TOKENS` (12000) de entrada + salida por turno | `agent.py` | Tope de costo |
+| Tope de salida | `LLM_MAX_OUTPUT_TOKENS` (400) por llamada; la fase de tools cierra con "LISTO" | `llm_ollama.py`, `prompts.py` | En CPU se generan ~7 tokens/s (D-22) |
+| Caché del prefijo | El system prompt no cambia en el turno; las instrucciones de la respuesta final y de la corrección van al final | `agent.py` | Ollama no relee el contexto: 9.5 s → 2.5 s (D-22) |
+| Respuesta final | Structured output `AssistantReply` con `intent` obligatorio; IDs exigidos si hay recomendación; idioma verificado; **una** corrección y si no, fallback | `schemas.py`, `language.py`, `agent.py` | Reglas en código, no en el prompt (D-23) |
+| Fallback | Si el LLM falla tras los reintentos o se alcanza una stop condition: mensaje seguro, sin datos de productos; `fallback: true` | `prompts.py`, `agent.py` | La app nunca se cae ni inventa |
+| Observabilidad | `run_id` por turno; logs JSON de cada llamada al LLM, tool call, corrección y resumen del turno, sin datos personales | `observability/logging.py` | Depurar y medir (D-24) |
+| Progreso | Eventos `thinking`, `tool_started`, `tool_finished`, `final` con textos en español ("Buscando productos…") | `agent.py` (`on_event`) | Se muestran en el chat en el PR D |
+
+**Pendiente de otros recorridos (contrato acordado):** fallback parcial en `get_price_and_stock` (Comprar): si el precio
+está pero el stock no se pudo leer, devuelve el precio con `"stock_verified": false` y el asistente lo dice.
 
 ## Tools del asistente (planificado, recorridos)
 
@@ -118,11 +128,40 @@ las suyas en su módulo y `build_registry()` las junta.
 | `backend/app/db` | Modelos SQLAlchemy (uno por recorrido) y sesión con foreign keys activas. | Base común |
 | `backend/app/seed` | Valida el Excel y lo carga a SQLite al arrancar si la base está vacía (idempotente). | Base común |
 | `backend/app/rag` | document_builder, embeddings, vector_store, ingest (desde SQLite, D-17). | (planificado, Descubrir) |
-| `backend/app/assistant` | Contratos `LLMClient`, tools y `AssistantReply`; loop, prompts y guardrails. | Contratos: base común; resto (planificado) |
-| `backend/app/observability` | Logs JSON con `run_id` por turno. | (planificado, Asistir) |
+| `backend/app/assistant` | Contratos `LLMClient`, tools y `AssistantReply`; clientes Ollama/OpenAI; loop del agente, prompts, contexto mínimo, idioma. | Implementado (PR A y B); guardrails de entrada/salida en el PR C |
+| `backend/app/observability` | Logs JSON con `run_id` por turno, saneados (sin datos personales ni secretos). | Implementado (PR B) |
 | `ollama` / `ollama-init` | Servidor de modelos locales y descarga inicial de modelos. | Fase 0 |
 
 ## Secuencias
 
-Los diagramas de secuencia de una consulta al asistente y de una compra se agregan en las fases 2 y 4,
-cuando esos flujos existan.
+### Consulta al asistente con tools (loop implementado en el PR B; el endpoint llega en el PR D)
+
+```mermaid
+sequenceDiagram
+    actor U as Usuario
+    participant API as /api/chat (PR D)
+    participant A as ShoppingAgent
+    participant H as chat_history (SQLite)
+    participant L as LLMClient (Ollama)
+    participant R as ToolRegistry
+    participant S as services + SQLite
+    U->>API: "auriculares para videollamadas, hasta USD 200"
+    API->>A: run_turn(session_id, mensaje)
+    A->>H: últimos 3 turnos + productos mostrados
+    A->>L: system + resumen + historial + mensaje, tools del rol customer
+    L-->>A: tool_call search_products(query, max_price)
+    A->>R: execute (existe, rol, argumentos)
+    R->>S: service de búsqueda
+    S-->>R: productos reales
+    R-->>A: ToolResult, compactado según model_fields
+    A->>L: resultado de la tool
+    L-->>A: "LISTO"
+    A->>L: llamada final con response_schema (AssistantReply)
+    L-->>A: JSON {intent, message, recommended_product_ids…}
+    A->>A: valida schema, IDs e idioma (1 corrección como máximo)
+    A->>H: guarda mensaje del usuario y respuesta
+    A-->>API: AgentResult (run_id, message, IDs, fallback)
+    API-->>U: respuesta + tarjetas armadas con datos de la API
+```
+
+El diagrama de secuencia de la compra se agrega con el recorrido Comprar.

@@ -22,6 +22,7 @@ class OpenAIClient:
         timeout_seconds: float,
         base_url: str | None = None,
         http_client: httpx2.Client | None = None,
+        max_output_tokens: int = 400,
     ) -> None:
         if not api_key.strip():
             raise LLMError("Falta OPENAI_API_KEY en .env para usar LLM_PROVIDER=openai. Cargala o volvé a LLM_PROVIDER=ollama.", retryable=False)
@@ -31,6 +32,7 @@ class OpenAIClient:
             raise ValueError(f"El timeout tiene que ser positivo (se recibió {timeout_seconds}).")
         self.model = model
         self.timeout_seconds = timeout_seconds
+        self.max_output_tokens = max_output_tokens
         # max_retries=0: el retry lo hace RetryingLLMClient, igual para los dos proveedores.
         self._client = openai.OpenAI(api_key=api_key, base_url=base_url, timeout=timeout_seconds, max_retries=0, http_client=http_client)
 
@@ -50,6 +52,7 @@ class OpenAIClient:
             "model": self.model,
             "messages": [_to_openai_message(message) for message in messages],
             "temperature": OPENAI_TEMPERATURE,
+            "max_completion_tokens": self.max_output_tokens,
             "timeout": timeout_seconds or self.timeout_seconds,
         }
         if tools:

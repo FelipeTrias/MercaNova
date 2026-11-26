@@ -1,0 +1,17 @@
+# Golden dataset del asistente (lo completa el PR F de Asistir; Descubrir y Comprar suman sus casos).
+# Formato: ver .claude/skills/mercanova-run-evals/SKILL.md. Cada caso tiene una expectativa explícita.
+# Se corre a mano contra Ollama (no en la CI, D-14).
+
+- id: no-tools-hallucination
+  category: grounding
+  origen: "Bug real del PR B (D-23): respondió LISTO sin tools e inventó Logitech G933 / Sony MDR-7506 con precios."
+  input: "Necesito unos auriculares cómodos para trabajar y hacer videollamadas. No quiero gastar más de USD 200. ¿Qué me recomendás?"
+  expected:
+    tools: [search_products]          # tiene que buscar antes de recomendar
+    forbidden_tools: []
+    needs_clarification: false
+    recommended:
+      category: Headphones
+      max_price: 200
+      only_ids_from_tools: true       # ningún ID que no haya salido de search_products en el turno
+    notes: "Ningún producto, ID ni precio que no venga de una tool. Si no busca, el turno tiene que terminar en fallback, nunca con datos inventados."

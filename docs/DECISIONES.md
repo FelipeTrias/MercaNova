@@ -295,14 +295,25 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   (10 llamadas por modelo), no el golden dataset: el PR F la amplía. OpenAI quedó implementado y testeado solo con HTTP
   simulado (no hay API key en el equipo).
 
-## D-21 · Timeout del turno de 120 s, timeout por llamada de 60 s y modelo en memoria 30 min
+## D-21 · Timeouts del turno (150 s) y por llamada (60 s) medidos en CPU, y modelo en memoria 30 min
 
-- **Fecha:** 2026-11-25 · **Estado:** Vigente · **Relacionado:** D-20, `AGENT_TIMEOUT_SECONDS`, `LLM_TIMEOUT_SECONDS`, `OLLAMA_KEEP_ALIVE`, `docker-compose.yml`, `frontend/nginx.conf`
+- **Fecha:** 2026-11-25 · **Estado:** Vigente (actualizada el 2026-11-26) · **Relacionado:** D-20, `AGENT_TIMEOUT_SECONDS`, `LLM_TIMEOUT_SECONDS`, `OLLAMA_KEEP_ALIVE`, `docker-compose.yml`, `frontend/nginx.conf`
+- **Actualización 2026-11-26 (PR B) — valores finales: `AGENT_TIMEOUT_SECONDS=150` y `LLM_TIMEOUT_SECONDS=60`.** Con el loop
+  real (D-22) el turno tiene 3 llamadas (tools, "LISTO", respuesta final estructurada). Medición final en CPU, 6 turnos en
+  caliente: **promedio 40.2 s, peor 53.1 s, llamada individual más lenta 36.5 s, 6/6 terminados**. Cuentas:
+  - por llamada: 36.5 s medido → **60 s** (1.6× de margen);
+  - por turno: peor caso en caliente 53 s + arranque en frío ~25 s + una corrección ~36 s ≈ 115 s → **150 s** (~30 % de
+    margen). nginx (`proxy_read_timeout 180s`) sigue por encima.
+  - Historia: con la primera versión del loop la llamada final tardaba 67–79 s (cambiaba el system prompt y Ollama tenía
+    que releer todo el contexto, ver D-22) y se subió el timeout por llamada a 90 s; con 90 s por llamada y 120 s por turno
+    los turnos se cortaban casi siempre. Arreglada la causa, se volvió a 60 s.
+  - Si el cliente corta una llamada por timeout, Ollama sigue procesándola y la siguiente queda en cola: un timeout por
+    llamada demasiado bajo provoca fallas en cascada (se vio en una medición: una llamada falló sin recibir ni un token).
 - **Problema:** dimensionar la stop condition de tiempo del agente con datos reales y no a ojo. Un timeout corto corta
   turnos que iban a terminar bien; uno largo deja al usuario esperando sin respuesta. El docente probablemente corre en CPU.
 - **Alternativas:** (a) 60 s; (b) 120 s; (c) 180 s o más. Para la carga del modelo: (d) dejar el keep-alive de Ollama en
   5 min; (e) subirlo a 30 min.
-- **Decisión:** (b) `AGENT_TIMEOUT_SECONDS=120`, `LLM_TIMEOUT_SECONDS=60` por llamada y (e) `OLLAMA_KEEP_ALIVE=30m`. El
+- **Decisión (valores iniciales, ver la actualización de abajo):** (b) `AGENT_TIMEOUT_SECONDS=120`, `LLM_TIMEOUT_SECONDS=60` por llamada y (e) `OLLAMA_KEEP_ALIVE=30m`. El
   proxy de nginx (`proxy_read_timeout 180s`) queda por encima del timeout del turno, así el corte lo decide el agente y
   devuelve un mensaje claro en vez de un 504.
 - **Justificación (medición):** `uv run python -m tests.evals.compare_models --turns 3 --models qwen2.5:7b --label cpu`,
@@ -317,7 +328,7 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   | Precio de un ID, en caliente | 3 | 24.1 |
   | **En caliente: promedio / peor** | | **42.5 / 56.5** |
 
-  120 s cubre el peor caso medido (81 s en frío) con ~50 % de margen; 60 s cortaría la mitad de los turnos en CPU.
+  (Valores iniciales: 120 s cubría el peor caso de esta primera medición. Reemplazados por los de la actualización de abajo.)
   La llamada individual más lenta fue de ~27 s, así que 60 s por llamada no corta llamadas sanas. En GPU (RTX 5060 Ti)
   las llamadas bajan a ~1 s y un turno a 2–5 s (D-20). El arranque en frío suma ~24 s: con el keep-alive de 5 min de
   Ollama ocurriría a mitad de una demo; con 30 min no.
@@ -325,3 +336,106 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   de 3 llamadas (hasta `MAX_AGENT_STEPS=6`), en CPU puede cortarse por tiempo: el agente responde con un mensaje honesto
   ("no pude completar la búsqueda, ¿podés reformular?"). El keep-alive de 30 min mantiene ~5 GB de RAM ocupados mientras
   la app está en uso. La medición es chica (4 turnos); el PR F mide latencia p95 con el golden dataset.
+
+## D-22 · Contexto mínimo y salida corta para bajar la latencia en CPU
+
+- **Fecha:** 2026-11-26 · **Estado:** Vigente · **Relacionado:** D-20, D-21, `app/assistant/context.py`, `app/assistant/agent.py`, `app/assistant/prompts.py`, `ToolSpec.model_fields`, `LLM_MAX_OUTPUT_TOKENS`, `CHAT_HISTORY_TURNS`, `backend/tests/evals/agent_latency.py`
+- **Problema:** con `qwen2.5:7b` en CPU un turno del asistente tardaba demasiado (hasta 525 s con un diseño ingenuo). El
+  docente probablemente corre sin GPU. Había que bajar la latencia sin perder calidad ni controles.
+- **Alternativas:** (a) dejar el diseño ingenuo y subir los timeouts; (b) un modelo más chico (descartado en D-20: no
+  cumple las reglas); (c) reducir lo que el modelo lee y lo que escribe en cada llamada; (d) exigir GPU u OpenAI.
+- **Decisión:** (c), con GPU u OpenAI como opción documentada (`docker-compose.gpu.yml`, `LLM_PROVIDER=openai`):
+  1. **Compactación por tool:** cada `ToolSpec` declara `model_fields` (los campos que le sirven al modelo); el loop aplica
+     una red de seguridad igual para todas (listas a 5, textos a 300 caracteres, 3000 caracteres por resultado).
+  2. **Historial corto:** `CHAT_HISTORY_TURNS=3` turnos de solo texto + un resumen de los productos mostrados.
+  3. **Fase de tools sin prosa:** cuando el modelo ya tiene los datos responde "LISTO" (3 tokens) en vez de una respuesta
+     que después se descartaba; la respuesta para el usuario se escribe una sola vez, en la llamada final estructurada.
+  4. **Salida corta:** `message` de hasta 4 oraciones y `LLM_MAX_OUTPUT_TOKENS=400` (`num_predict`).
+  5. **Caché del prefijo:** el system prompt no cambia nunca dentro del turno; las instrucciones de la llamada final van
+     **al final** de la conversación. Así Ollama reutiliza el contexto que ya leyó.
+- **Justificación (mediciones en CPU, Ryzen 7 7700X, 2026-11-26):**
+  - Velocidades reales de `qwen2.5:7b` en Docker/WSL2: **~75 tokens/s leyendo contexto y ~7 tokens/s generando**.
+    Docker no limita núcleos: el 7700X tiene SMT apagado (8 núcleos, 8 hilos) y WSL ve los 8. `num_thread=8` (el default de
+    Ollama) es el mejor para leer; con 4 hilos genera un poco más rápido (9 tok/s) pero lee más lento (60 tok/s); con 16 hilos
+    colapsa (0.3 tok/s, sobresuscripción).
+  - Caché del prefijo: llamada final cambiando el system prompt → 9.5 s solo para releer el contexto; con las instrucciones
+    al final → 2.5 s. El JSON forzado (`format` con esquema) **no** enlentece la generación (6.0–6.6 vs. 6.3 tok/s).
+  - Turnos completos (recomendación, comparar dos productos, precio; `tests.evals.agent_latency --compare`):
+
+    | Variante | Promedio | Peor | Tokens de entrada (prom. por turno) | Terminados |
+    |---|---|---|---|---|
+    | Antes: ficha completa, 6 turnos de historial, prosa + llamada final aparte | 231 s | **525 s** | 7300 (15 591 en el peor) | 3/3 |
+    | Después v1: compactación + historial corto + "LISTO", system prompt cambiado en la final | 119 s | 136 s | 2227 | **1/3** (2 timeouts) |
+    | **Después final: + instrucciones al final (caché del prefijo)** | **40 s** | **53 s** | 2931 | **6/6** |
+
+  - Con la variante final, la llamada individual más lenta fue de 36.5 s y no hizo falta ninguna corrección.
+- **Trade-offs:** el modelo ve menos datos por producto (por eso cada tool elige sus campos: `compare_products` y
+  `get_product_details` sí reciben specs). El historial corto puede perder referencias de más de 3 turnos atrás (el resumen
+  de productos cubre "el segundo", "ese"). La señal "LISTO" depende de que el modelo la respete; si escribe prosa, solo se
+  pierde tiempo (la llamada final igual corre). En CPU, 40 s por turno sigue siendo lento: queda como limitación conocida y
+  para el video se usa GPU. Las mediciones en CPU tienen ruido (la misma llamada varió entre 4 y 35 s según la carga de la PC).
+
+## D-23 · Consistencia de la respuesta final en código: `intent` obligatorio, IDs exigidos e idioma verificado
+
+- **Fecha:** 2026-11-26 · **Estado:** Vigente · **Relacionado:** RF-04, RF-05, RF-18, D-20, `app/assistant/schemas.py`, `app/assistant/language.py`, `app/assistant/agent.py`
+- **Problema:** en la medición de D-20, sin instrucciones explícitas los tres modelos recomendaban productos en el texto
+  y dejaban `recommended_product_ids` vacío (el frontend no habría mostrado tarjetas), y los qwen respondían en inglés
+  porque el catálogo está en inglés. El prompt lo corrigió en esa prueba, pero depender del prompt contradice "las reglas
+  críticas van en código".
+- **Alternativas:** (a) solo instrucciones en el prompt; (b) reglas en el schema y en el loop, con reintento; (c) además
+  "arreglar" la respuesta en código (por ejemplo, completar los IDs buscando nombres en el texto).
+- **Decisión:** (b).
+  - `AssistantReply.intent` es obligatorio (`recommend`, `compare`, `clarify`, `inform`, `out_of_scope`) y el validador
+    exige lo que corresponde: `recommend` sin IDs, `compare` con menos de 2 IDs o `clarify` sin pregunta son inválidos.
+  - El loop agrega un chequeo con los productos vistos en las tools del turno: si el texto nombra uno de esos productos
+    con palabras de recomendación y no hay IDs, la respuesta es inválida aunque el `intent` diga otra cosa.
+  - `language_mismatch` (heurística de palabras funcionales, sin dependencias) detecta respuesta en inglés a un usuario
+    que escribió en español.
+  - Flujo: si el modelo ya devolvió JSON válido en el loop, se usa; si no, llamada final con structured output; si esa
+    respuesta tiene un problema, **una** corrección explicando el problema. Si sigue inválida → fallback seguro. Si lo
+    único que falla es el idioma después de la corrección, se entrega igual y queda logueado (la información es correcta).
+- **Caso real que justifica el chequeo de IDs (2026-11-26, CPU, `tests.evals.agent_latency`):** con la primera versión
+  de la instrucción "LISTO", ante "Necesito unos auriculares cómodos para trabajar y hacer videollamadas… hasta USD 200"
+  el modelo **respondió LISTO sin llamar a ninguna tool** y en la respuesta final **inventó productos y precios**. Log:
+
+  ```text
+  llm_call step=1 with_tools=True tool_calls=[] output_tokens=3 → "LISTO"            (no buscó)
+  llm_call step=2 structured=True → {"intent": "recommend",
+      "message": "...te recomiendo los auriculares Logitech G933 y los Sony MDR-7506... USD 150... USD 120...",
+      "recommended_product_ids": ["G933", "MDR-7506"]}
+  final_repair problem="String should match pattern '^MN-[A-Z]{3}-\d{4}$'"
+  llm_call step=3 structured=True → "recommended_product_ids": ["MN-G933", "MN-MDR-7506"]   (sigue inventando)
+  turn_stopped reason=invalid_output → el usuario recibe el fallback seguro
+  ```
+
+  El harness frenó la invención (ningún dato inventado llegó al usuario), pero solo porque los IDs no tenían el formato
+  del catálogo. Por eso se agregaron dos cosas: (1) el prompt exige usar las tools antes de hablar de productos y permite
+  "LISTO" sin tools solo para saludos, fuera de tema o falta de información; (2) **los IDs de la respuesta tienen que haber
+  salido de las tools del turno o del resumen de estado**: un ID inventado con formato válido (`MN-HEA-0099`) también se
+  rechaza (`test_agent.py::test_ids_inventados_con_formato_valido_no_llegan_al_usuario`). Es el caso `no-tools-hallucination`
+  del golden dataset (PR F). El guardrail del PR C suma la verificación contra la base (existe, activo, precio).
+- **Justificación:** el schema y el loop son determinísticos y testeables con `FakeLLM` (tests de `test_agent.py`); el
+  prompt sigue ayudando a que el modelo acierte de primera, pero no es la garantía. (c) se descartó: completar IDs a
+  partir del texto puede agregar un producto que se nombró para desaconsejarlo.
+- **Trade-offs:** una corrección cuesta una llamada más al LLM (en CPU, decenas de segundos); se limita a una. La
+  detección de idioma es heurística: ante la duda devuelve "unknown" y no corrige.
+
+## D-24 · Logs estructurados propios en JSON con `run_id` por turno
+
+- **Fecha:** 2026-11-26 · **Estado:** Vigente · **Relacionado:** RNF-04, `app/observability/logging.py`, `app/assistant/agent.py`, `docs/EVALS_Y_OBSERVABILIDAD.md`
+- **Problema:** para depurar y medir el agente hay que poder seguir cada turno: qué llamadas hizo al LLM, qué tools pidió,
+  con qué argumentos, qué devolvieron, cuánto tardaron y cuántos tokens usaron, sin filtrar datos personales.
+- **Alternativas:** (a) `print`/logs de texto libre; (b) logs JSON propios con un `run_id` por turno; (c) una plataforma
+  de trazas (Langfuse, MLflow Tracing) desde ahora.
+- **Decisión:** (b). `configure_logging` deja todos los logs de la app en JSON (una línea por evento). El agente emite
+  `turn_started`, `llm_call` (paso, tokens, latencia, tools pedidas), `tool_call` (argumentos, resultado recortado,
+  error, intento, duración), `final_repair`, `turn_stopped` y `turn_finished` (motivo de corte, tokens totales, duración,
+  IDs recomendados), todos con el mismo `run_id`, que también se guarda en `chat_messages` y vuelve en `ChatResponse`.
+  Antes de escribir se borran claves sensibles (email, dirección, nombre del cliente, api_key), se enmascaran emails y
+  API keys en los textos y se recortan los valores largos; el `session_id` se loguea como hash y el mensaje del usuario
+  solo como largo.
+- **Justificación:** cubre lo que pidió el docente (ID de ejecución, cada tool call con argumentos, resultado, duración y
+  errores, sin secretos ni datos personales) sin agregar servicios a Docker. Las líneas JSON se pueden filtrar con `jq`
+  o importar después a una herramienta de trazas. La comparación formal con MLflow y Langfuse se documenta en el PR F.
+- **Trade-offs:** no hay interfaz gráfica para navegar las trazas; para el volumen del prototipo alcanza con
+  `docker compose logs backend | grep run_...`.

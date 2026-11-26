@@ -36,10 +36,10 @@ la conexión). Quedan guardados en el volumen `ollama-models` y no se vuelven a 
 Al arrancar, el backend crea las tablas y carga el Excel en SQLite si la base está vacía. Para recargar el catálogo
 desde cero: `cd backend && uv run python -m app.seed --reset` (borra también carritos y órdenes de prueba).
 
-> **⚠ Velocidad del asistente en CPU.** Sin GPU, cada respuesta del asistente con `qwen2.5:7b` tarda **entre 25 y 60
-> segundos** (medido en un Ryzen 7 7700X: promedio 42 s), y la **primera** después de un rato sin uso, ~80 s, porque Ollama
-> vuelve a cargar el modelo en memoria. El tope por turno es de 120 s (`AGENT_TIMEOUT_SECONDS`, D-21). Todo lo demás de
-> la app (catálogo, carrito, checkout) no usa el modelo y responde al instante.
+> **⚠ Velocidad del asistente en CPU.** Sin GPU, cada respuesta del asistente con `qwen2.5:7b` tarda **entre 30 y 55
+> segundos** (medido en un Ryzen 7 7700X: promedio 40 s), y la **primera** después de 30 min sin uso, ~25 s más, porque
+> Ollama vuelve a cargar el modelo en memoria. El tope por turno es de 150 s (`AGENT_TIMEOUT_SECONDS`, D-21). Todo lo demás
+> de la app (catálogo, carrito, checkout) no usa el modelo y responde al instante. Detalle en `docs/LIMITACIONES.md`.
 > Para que el asistente responda en 2–5 s: usá una GPU NVIDIA (abajo) o `LLM_PROVIDER=openai` con una API key.
 
 **GPU NVIDIA (opcional):** con una GPU NVIDIA (en Windows, Docker Desktop con WSL2) el asistente es ~10 veces más rápido:
@@ -121,5 +121,6 @@ docs/       arquitectura, decisiones, modelo de datos, evals, uso de IA y la let
 - [docs/MODELO_DATOS.md](docs/MODELO_DATOS.md): tablas y datos agregados.
 - [docs/REQUERIMIENTOS.md](docs/REQUERIMIENTOS.md): matriz de trazabilidad RF/RNF → implementación → test → estado.
 - [docs/CASOS_LIMITE.md](docs/CASOS_LIMITE.md): casos límite con comportamiento esperado y test.
+- [docs/LIMITACIONES.md](docs/LIMITACIONES.md): limitaciones conocidas (latencia en CPU, calidad del modelo local) y trabajo futuro.
 - [docs/EVALS_Y_OBSERVABILIDAD.md](docs/EVALS_Y_OBSERVABILIDAD.md): golden dataset, métricas y logs.
 - [docs/USO_IA.md](docs/USO_IA.md): registro del uso del coding agent.

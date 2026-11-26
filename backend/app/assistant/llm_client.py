@@ -109,7 +109,12 @@ class RetryingLLMClient:
 
     `max_attempts` es el total de intentos por llamada (el límite de retry visto en clase: 3). Los errores no
     transitorios (modelo inexistente, API key inválida, pedido inválido) se propagan enseguida, sin reintentar.
+    Si se pasa `timeout_seconds`, es el **presupuesto total** de la llamada (intentos + esperas): cada intento recibe el
+    tiempo que queda y no se reintenta si ya no alcanza. Así el agente garantiza el timeout del turno (D-21).
     """
+
+    # Debajo de este tiempo restante no tiene sentido otro intento: devolvería timeout seguro.
+    MIN_ATTEMPT_SECONDS = 2.0
 
     def __init__(
         self,
@@ -118,6 +123,7 @@ class RetryingLLMClient:
         max_attempts: int = 3,
         base_delay_seconds: float = 0.5,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if max_attempts < 1:
             raise ValueError(f"max_attempts tiene que ser al menos 1 (se recibió {max_attempts}).")
@@ -127,6 +133,7 @@ class RetryingLLMClient:
         self.max_attempts = max_attempts
         self.base_delay_seconds = base_delay_seconds
         self._sleep = sleep
+        self._clock = clock
 
     @property
     def model(self) -> str:
@@ -142,14 +149,19 @@ class RetryingLLMClient:
         response_schema: dict[str, Any] | None = None,
         timeout_seconds: float | None = None,
     ) -> LLMResponse:
-        """Devuelve la respuesta del modelo o el último LLMError si se agotaron los intentos."""
+        """Devuelve la respuesta del modelo o el último LLMError si se agotaron los intentos o el presupuesto."""
+        deadline = self._clock() + timeout_seconds if timeout_seconds is not None else None
         for attempt in range(1, self.max_attempts + 1):
+            remaining = deadline - self._clock() if deadline is not None else None
             try:
-                return self.inner.chat(messages, tools=tools, response_schema=response_schema, timeout_seconds=timeout_seconds)
+                return self.inner.chat(messages, tools=tools, response_schema=response_schema, timeout_seconds=remaining)
             except LLMError as error:
                 if not error.retryable or attempt == self.max_attempts:
                     raise
                 delay = self.base_delay_seconds * (2 ** (attempt - 1))
+                if deadline is not None and deadline - self._clock() - delay < self.MIN_ATTEMPT_SECONDS:
+                    raise  # no queda tiempo para otro intento útil
+
                 logger.warning(
                     "Falla transitoria del LLM (intento %d de %d), reintento en %.1fs: %s",
                     attempt,
@@ -168,9 +180,19 @@ def create_llm_client(settings: "Settings") -> LLMClient:
     if settings.llm_provider == "ollama":
         from app.assistant.llm_ollama import OllamaClient
 
-        inner = OllamaClient(model=settings.llm_model, base_url=settings.ollama_base_url, timeout_seconds=settings.llm_timeout_seconds)
+        inner = OllamaClient(
+            model=settings.llm_model,
+            base_url=settings.ollama_base_url,
+            timeout_seconds=settings.llm_timeout_seconds,
+            max_output_tokens=settings.llm_max_output_tokens,
+        )
     else:
         from app.assistant.llm_openai import OpenAIClient
 
-        inner = OpenAIClient(model=settings.openai_model, api_key=settings.openai_api_key, timeout_seconds=settings.llm_timeout_seconds)
+        inner = OpenAIClient(
+            model=settings.openai_model,
+            api_key=settings.openai_api_key,
+            timeout_seconds=settings.llm_timeout_seconds,
+            max_output_tokens=settings.llm_max_output_tokens,
+        )
     return RetryingLLMClient(inner, max_attempts=settings.llm_max_attempts)

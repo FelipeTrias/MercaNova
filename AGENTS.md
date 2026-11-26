@@ -177,3 +177,4 @@ Mantener al día, en el mismo PR que el cambio que los afecta. **Cada uno actual
   cerrar cada fase** y cada vez que se maneja un caso nuevo o se agrega su test.
 - `docs/API.md` (y `app/schemas/` + `frontend/src/api/types.ts`) cuando cambia un endpoint o un schema.
 - `docs/ARQUITECTURA.md`, `docs/MODELO_DATOS.md`, `docs/EVALS_Y_OBSERVABILIDAD.md` cuando cambia lo que describen.
+- `docs/LIMITACIONES.md` cuando aparece una limitación conocida (insumo de "Limitaciones y trabajo futuro" del PDF).

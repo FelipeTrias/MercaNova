@@ -18,13 +18,23 @@ OLLAMA_TEMPERATURE = 0.0
 class OllamaClient:
     """Cliente de chat con tool calling y structured output contra la API de Ollama."""
 
-    def __init__(self, model: str, base_url: str, timeout_seconds: float, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        model: str,
+        base_url: str,
+        timeout_seconds: float,
+        transport: httpx.BaseTransport | None = None,
+        max_output_tokens: int = 400,
+    ) -> None:
         if not model.strip():
             raise ValueError("LLM_MODEL está vacío. Configuralo en .env (por ejemplo qwen2.5:7b).")
         if not base_url.strip():
             raise ValueError("OLLAMA_BASE_URL está vacía. Configurala en .env (por ejemplo http://localhost:11434).")
         if timeout_seconds <= 0:
             raise ValueError(f"El timeout tiene que ser positivo (se recibió {timeout_seconds}).")
+        if max_output_tokens < 16:
+            raise ValueError(f"max_output_tokens es demasiado chico ({max_output_tokens}).")
+        self.max_output_tokens = max_output_tokens
         self.model = model
         self.base_url = base_url
         self.timeout_seconds = timeout_seconds
@@ -52,7 +62,8 @@ class OllamaClient:
                     messages=[_to_ollama_message(message) for message in messages],
                     tools=tools or None,
                     format=response_schema,
-                    options={"num_ctx": OLLAMA_NUM_CTX, "temperature": OLLAMA_TEMPERATURE},
+                    # num_predict: tope de tokens de salida. En CPU se generan ~3 tokens/s: es lo que más pesa (D-22).
+                    options={"num_ctx": OLLAMA_NUM_CTX, "temperature": OLLAMA_TEMPERATURE, "num_predict": self.max_output_tokens},
                 )
         except ollama.ResponseError as error:
             raise self._response_error(error) from error

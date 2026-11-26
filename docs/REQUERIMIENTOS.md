@@ -6,7 +6,7 @@ Cada requerimiento de la letra → dónde está implementado → qué test lo cu
 Estados: **Completo** (implementado y con test) · **Parcial** (implementado en parte o sin test) · **Pendiente**.
 Recorridos: **D** = Descubrir · **A** = Asistir · **C** = Comprar · **Base** = base común · **Todos**.
 
-Última actualización: **Asistir PR A** — 2026-11-25.
+Última actualización: **Asistir PR B** — 2026-11-26.
 
 ## Requerimientos funcionales
 
@@ -14,9 +14,9 @@ Recorridos: **D** = Descubrir · **A** = Asistir · **C** = Comprar · **Base** 
 |---|---|---|---|---|---|
 | RF-01 | Catálogo de productos | Base + D | Hecho: modelos `db/models/catalog.py`, `seed/` (360 productos). Falta: `services/catalog.py`, `GET /api/products`, página Catálogo | `test_seed.py`, `test_loader.py` · pendiente `test_api_catalog.py` | Parcial |
 | RF-02 | Búsqueda en lenguaje natural | D | `rag/`, `services/search.py`, tool `search_products` | `test_search.py`, golden dataset | Pendiente |
-| RF-03 | Asistente inteligente | A | Hecho: contratos; `OllamaClient` y `OpenAIClient` con tool calling y structured output, `RetryingLLMClient`, modelo elegido con medición (D-20). Falta: `assistant/agent.py`, `POST /api/chat`, panel de chat | `test_llm_contract.py`, `test_tool_registry.py`, `test_llm_ollama.py`, `test_llm_openai.py`, `test_llm_retry.py` · pendiente `test_agent.py` | Parcial |
+| RF-03 | Asistente inteligente | A | Hecho: clientes Ollama/OpenAI con retry (PR A); loop del agente con stop conditions, fallback, historial por sesión, contexto mínimo, logs con `run_id` y eventos de progreso (PR B). Falta: `POST /api/chat` y panel de chat (PR D) | `test_agent.py` (27 casos con FakeLLM), `test_llm_*.py`, `test_context.py`, `test_chat_history.py` | Parcial |
 | RF-04 | Recomendaciones explicadas | A | `AssistantReply.recommended_product_ids`, `prompts.py`, tarjetas en el chat | `test_llm_contract.py` · pendiente `test_agent.py`, golden | Pendiente |
-| RF-05 | Aclaraciones | A | `AssistantReply.needs_clarification` + `clarification_question` (validados juntos), `prompts.py` | `test_llm_contract.py` · pendiente golden (ambiguas) | Pendiente |
+| RF-05 | Aclaraciones | A | `AssistantReply.intent = clarify` exige `needs_clarification` y la pregunta (validado en código, D-23); el prompt pide aclarar si falta tipo de producto o uso | `test_llm_contract.py` · pendiente golden (ambiguas, PR F) | Parcial |
 | RF-06 | Comparación | A | tool `compare_products`, `ChatResponse.comparison` armada por el backend, vista en el chat | pendiente `test_compare_tools.py`, golden | Pendiente |
 | RF-07 | Información actual (precio, stock) | C + D | tool `get_price_and_stock` (D-11), índice sin precio ni stock (D-06), guardrail de precios | pendiente `test_commerce_tools.py`, `test_guardrails.py`, golden (grounding) | Pendiente |
 | RF-08 | Entrada por voz | A | `POST /api/voice/transcribe` (faster-whisper), botón de micrófono | pendiente `test_api_voice.py` | Pendiente |
@@ -29,7 +29,7 @@ Recorridos: **D** = Descubrir · **A** = Asistir · **C** = Comprar · **Base** 
 | RF-15 | Actualización de estado | C | Descuento atómico en la transacción de la orden (D-13) | pendiente `test_orders.py`, `test_inventory.py` | Pendiente |
 | RF-16 | Historial de órdenes | C | `GET /api/orders`, página Órdenes | pendiente `test_orders.py` | Pendiente |
 | RF-17 | Casos límite | Todos | Ver [`CASOS_LIMITE.md`](CASOS_LIMITE.md) | Ver `CASOS_LIMITE.md` | Parcial |
-| RF-18 | No invención de información | A + C | Tools contra SQLite, `AssistantReply` sin campos de precio, guardrails, tarjetas con datos de la API | `test_llm_contract.py` · pendiente `test_guardrails.py`, golden | Pendiente |
+| RF-18 | No invención de información | A + C | Tools contra SQLite; `AssistantReply` sin campos de precio; `intent=recommend` exige IDs y se detectan productos recomendados sin ID (D-23). Falta: guardrail de IDs existentes/activos y de precios (PR C), tarjetas con datos de la API (PR D) | `test_llm_contract.py`, `test_agent.py` · pendiente `test_guardrails.py`, golden | Parcial |
 
 ## Requerimientos no funcionales
 
@@ -38,7 +38,7 @@ Recorridos: **D** = Descubrir · **A** = Asistir · **C** = Comprar · **Base** 
 | RNF-01 | Ejecución local | Todos | `docker-compose.yml`, README | `docker compose up`: ollama, backend (con seed al arrancar) y frontend healthy | Parcial |
 | RNF-02 | Docker | Todos | `docker-compose.yml`, Dockerfiles, volúmenes `backend-data` y `ollama-models`; `docker-compose.gpu.yml` opcional (Ollama en GPU NVIDIA) | Healthchecks de `ollama` y `backend`; `ollama ps` muestra 100 % GPU con el override | Parcial |
 | RNF-03 | Configuración por entorno | Base + A | `app/config.py`, `.env.example` (incluye `LLM_TIMEOUT_SECONDS`, `LLM_MAX_ATTEMPTS`), `.gitignore` | `test_health.py::test_settings_*`, `test_llm_retry.py::test_factory_*` | Completo |
-| RNF-04 | Robustez | Todos | `DomainError` + handlers (500 sin detalles), `ToolRegistry.execute` nunca lanza, rollback del seed, CHECK de stock | `test_api_errors.py`, `test_tool_registry.py`, `test_seed.py`, `App.test.tsx` | Parcial |
+| RNF-04 | Robustez | Todos | `DomainError` + handlers, `ToolRegistry.execute` nunca lanza, rollback del seed, CHECK de stock; en el agente: retry del LLM y de tools de lectura, stop conditions y fallback seguro (PR B) | `test_api_errors.py`, `test_tool_registry.py`, `test_seed.py`, `test_agent.py`, `App.test.tsx` | Parcial |
 | RNF-05 | Testing | Todos | pytest + Vitest, CI (D-14), fixtures compartidas, `FakeLLM` | CI en cada PR: 76 tests backend, 7 frontend | Parcial |
 | RNF-06 | Mantenibilidad | Todos | Capas y archivos por recorrido (`AGENTS.md`), `DECISIONES.md`, `mercanova-code-review` | Revisión cruzada de PRs | Parcial |
 | RNF-07 | Reproducibilidad | Todos | `uv.lock`, `package-lock.json`, imágenes con versión fija, seed idempotente | Prueba desde un clone limpio (integración) | Parcial |
