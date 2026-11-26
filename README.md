@@ -36,6 +36,13 @@ la conexión). Quedan guardados en el volumen `ollama-models` y no se vuelven a 
 Al arrancar, el backend crea las tablas y carga el Excel en SQLite si la base está vacía. Para recargar el catálogo
 desde cero: `cd backend && uv run python -m app.seed --reset` (borra también carritos y órdenes de prueba).
 
+**GPU NVIDIA (opcional):** el default corre Ollama en CPU, que funciona en cualquier máquina pero tarda ~10 s por llamada
+al modelo. Con una GPU NVIDIA (en Windows, Docker Desktop con WSL2) baja a ~1 s:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+```
+
 Para borrar todo, incluida la base de datos y los modelos: `docker compose down -v`.
 
 ## Variables de entorno

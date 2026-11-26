@@ -5,7 +5,7 @@ Cada caso con el comportamiento esperado, dónde se maneja y el test que lo cubr
 Recorridos: **D** = Descubrir · **A** = Asistir · **C** = Comprar · **Base** = base común. Estados: **Cubierto** (implementado y con test) ·
 **Parcial** · **Pendiente**.
 
-Última actualización: **Base común** — 2026-11-25.
+Última actualización: **Asistir PR A** — 2026-11-25.
 
 ## Catálogo, carrito y compra
 
@@ -36,7 +36,7 @@ Recorridos: **D** = Descubrir · **A** = Asistir · **C** = Comprar · **Base** 
 | CL-18 | A + C | El modelo cita un ID o precio que no coincide con la base | El guardrail lo corrige o regenera; si no puede, quita el dato del mensaje. | `guardrails.py` | `test_guardrails.py` | Pendiente |
 | CL-19 | A | El modelo pide una tool inexistente, no permitida o con argumentos inválidos | El error vuelve como tool result; el loop sigue y el modelo lo explica. | `agent.py`, `tools.py` | `test_tool_registry.py` (registro) · pendiente `test_agent.py` (loop) | Parcial |
 | CL-20 | A | Loop que no termina (muchos pasos, timeout, tope de tokens) | Se corta por la stop condition y responde un mensaje seguro con lo que haya obtenido. | `agent.py` (`MAX_AGENT_STEPS`, `AGENT_TIMEOUT_SECONDS`, `AGENT_MAX_TOKENS`) | `test_agent.py` | Pendiente |
-| CL-21 | A | Falla del LLM o de Ollama (caído, timeout, modelo no descargado) | Retry con backoff (máximo 3); después, mensaje amigable ("El asistente no está disponible, podés seguir usando el catálogo"). La app no se cae. | `llm_client.py`, `agent.py` | `test_agent.py` | Pendiente |
+| CL-21 | A | Falla del LLM o de Ollama (caído, timeout, modelo no descargado) | Retry con backoff (máximo 3); después, mensaje amigable ("El asistente no está disponible, podés seguir usando el catálogo"). La app no se cae. | `llm_ollama.py`, `llm_openai.py`, `RetryingLLMClient` (hecho); fallback en `agent.py` (PR B) | `test_llm_ollama.py`, `test_llm_openai.py`, `test_llm_retry.py` · pendiente `test_agent.py` (fallback) | Parcial |
 
 ## Voz y frontend
 

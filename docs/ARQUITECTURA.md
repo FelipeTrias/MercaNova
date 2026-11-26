@@ -53,7 +53,7 @@ flowchart TB
 
 | Contrato | Archivo | Resumen |
 |---|---|---|
-| `LLMClient` | `app/assistant/llm_client.py` | `chat(messages, tools=, response_schema=, timeout_seconds=) -> LLMResponse`. Toda falla del proveedor es `LLMError(retryable)`, para que el loop decida si reintenta. Sincrónico. |
+| `LLMClient` | `app/assistant/llm_client.py` | `chat(messages, tools=, response_schema=, timeout_seconds=) -> LLMResponse` (contenido, tool calls, tokens y `latency_ms`). Implementaciones: `OllamaClient` (`llm_ollama.py`, default) y `OpenAIClient` (`llm_openai.py`). Toda falla del proveedor es `LLMError(retryable)`. `RetryingLLMClient` envuelve a cualquiera de los dos y reintenta solo las transitorias (conexión, timeout, 5xx, 429) con backoff 0.5 s → 1 s, hasta `LLM_MAX_ATTEMPTS` (3) intentos; el loop recibe un `LLMError` solo cuando se agotaron y ahí usa el fallback. `create_llm_client(settings)` arma la combinación. Sincrónico. |
 | Tools | `app/assistant/tools/base.py` | `ToolSpec` (nombre explícito, descripción ≥ 30 caracteres, `args_model` Pydantic con `extra="forbid"`, handler, roles). `ToolRegistry.schemas_for(role)` devuelve solo lo que el rol puede ver; `execute()` valida existencia, rol y argumentos y **nunca lanza**: todo error vuelve como `ToolResult` con `error`. |
 | Structured output | `app/assistant/schemas.py` | `AssistantReply`: el modelo solo devuelve texto e IDs; no hay campos de precio o stock. |
 | Errores | `app/errors.py` | `DomainError` → HTTP `{detail, code, data}` o tool result `{"error", "code"}` (D-19). |
@@ -76,6 +76,16 @@ sequenceDiagram
     end
     L->>M: mensaje de tool con {"result"} o {"error"}
 ```
+
+## Harness del agente: pendientes acordados para el PR B
+
+- **Retry en tools:** reintento con límite ante errores transitorios solo en tools de **solo lectura**
+  (`search_products`, `get_product_details`, `get_price_and_stock`, `compare_products`, `get_related_products`).
+  **Nunca** en tools que modifican estado (`add_to_cart`), para no duplicar el efecto.
+- **Fallback parcial:** si `get_price_and_stock` obtiene el precio pero no el stock, devuelve el precio igual con el stock
+  marcado como no verificado, y el asistente lo dice ("no pude verificar el stock, el precio es X").
+- **Deadline del turno:** el loop pasa a cada llamada `timeout_seconds = min(LLM_TIMEOUT_SECONDS, tiempo restante del turno)`,
+  para que los reintentos del `RetryingLLMClient` no superen `AGENT_TIMEOUT_SECONDS`.
 
 ## Tools del asistente (planificado, recorridos)
 
