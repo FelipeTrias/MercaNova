@@ -254,3 +254,43 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
 - **Justificación:** un solo lugar decide el formato; el frontend puede reaccionar por `code` y el modelo recibe el
   mismo mensaje en español que vería el usuario.
 - **Trade-offs:** los services quedan acoplados a una jerarquía común (`app/errors.py`), aceptable para este tamaño.
+
+## D-20 · Modelo del asistente: `qwen2.5:7b` local, detrás de un `LLMClient` intercambiable
+
+- **Fecha:** 2026-11-25 · **Estado:** Vigente · **Relacionado:** RF-03, RF-07, RF-18, D-03, `app/assistant/llm_client.py`, `llm_ollama.py`, `llm_openai.py`, `backend/tests/evals/compare_models.py`
+- **Problema:** elegir el LLM del asistente con el criterio de **"modelo suficientemente bueno al menor costo"**: tiene que
+  elegir bien las tools, armar argumentos válidos, respetar las reglas (no salirse de tema, no inventar), devolver el
+  structured output y escribir en español; y correr gratis y local en la máquina del docente, que probablemente no tiene GPU.
+- **Alternativas:** (a) `qwen2.5:7b`; (b) `qwen2.5:3b` (la mitad de tamaño: ¿alcanza con un modelo más chico?);
+  (c) `llama3.1:8b` (otra familia de tamaño similar); (d) un modelo de API (OpenAI), con costo por token y API key.
+- **Decisión:** (a) `qwen2.5:7b` por defecto (`LLM_MODEL`), con `num_ctx` de 8192 y temperatura 0. La interfaz
+  `LLMClient` con dos implementaciones (Ollama y OpenAI) y la factory `create_llm_client` permiten cambiar de modelo o de
+  proveedor por `.env` sin tocar el agente: **no dependemos de un solo proveedor** (si Ollama no corre en una máquina, o
+  si hiciera falta más calidad, se pasa a `LLM_PROVIDER=openai`).
+- **Justificación (medición):** `uv run python -m tests.evals.compare_models` corre el `OllamaClient` real con dos tools
+  falsas que siguen el contrato (`ToolSpec`) y 5 casos × 2 repeticiones: necesidad con presupuesto, precio de un ID,
+  fuera de tema, negación de marca y respuesta final estructurada con datos de una tool. Hardware: AMD Ryzen 7 7700X
+  (Docker con 8 CPU y 16 GB) y NVIDIA RTX 5060 Ti 16 GB. Resultados del 2026-11-25:
+
+  | Modelo | Tool correcta | Args correctos | Structured válido / sin inventar / IDs coherentes | Español | Latencia CPU prom. / máx. | Latencia GPU prom. / máx. |
+  |---|---|---|---|---|---|---|
+  | **qwen2.5:7b** | **100 %** | **100 %** | **100 / 100 / 100 %** | **100 %** | 8.7 s / 21.6 s | 0.85 s / 2.2 s |
+  | qwen2.5:3b | 100 % | 75 % (CPU), 50 % (GPU) | 100 / 100 / 100 % | 100 % | 4.6 s / 9.1 s | 0.43 s / 0.9 s |
+  | llama3.1:8b | 75 % | 50 % (CPU), 25 % (GPU) | 100 / 100 / 100 % | 50 % | 7.4 s / 17.7 s | 0.73 s / 1.6 s |
+
+  - `qwen2.5:7b` no tuvo ninguna falla en CPU ni en GPU; rechaza lo fuera de tema ("soy asistente de compras en MercaNova").
+  - `qwen2.5:3b` es el doble de rápido pero **no alcanza**: ante "contame un chiste" cuenta el chiste (ignora la regla de
+    quedarse en tema) y en GPU inventó la categoría "Periféricos de teclado y mouse" y escribió el `query` en español.
+  - `llama3.1:8b` inventa categorías ("Electronics", "mouse") y llama a `search_products` ante un saludo.
+  - El más chico que cumple todo es el 7b: es el "suficientemente bueno al menor costo". En CPU un turno con 2 o 3 llamadas
+    ronda 20–30 s, aceptable para un prototipo; con GPU (`docker-compose.gpu.yml`) baja a 2–3 s.
+- **Aprendizajes que van al PR B (prompt y harness):** en una primera corrida sin instrucciones explícitas para el paso
+  final, **los tres modelos dejaron vacío `recommended_product_ids`** aunque recomendaban productos en el texto, y los qwen
+  escribieron `message` **en inglés** (los arrastra el catálogo en inglés). Con instrucciones explícitas en el prompt
+  ("`message` en el idioma del usuario", "los IDs de todos los productos que recomendás") se corrigió en los tres. Además:
+  - ningún modelo completó `category` por su cuenta → la búsqueda no puede depender de que la categoría venga;
+  - las categorías inventadas las rechaza la validación del registro de tools → el error vuelve al modelo (D-19);
+  - con temperatura 0 igual hubo diferencias entre CPU y GPU → las evals se corren con repeticiones.
+- **Trade-offs:** en CPU el 7b es ~2× más lento que el 3b y ocupa ~5 GB de RAM con contexto de 8k. Es una prueba chica
+  (10 llamadas por modelo), no el golden dataset: el PR F la amplía. OpenAI quedó implementado y testeado solo con HTTP
+  simulado (no hay API key en el equipo).

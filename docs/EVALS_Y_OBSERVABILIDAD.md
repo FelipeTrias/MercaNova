@@ -2,6 +2,22 @@
 
 > Se completa en la fase 4.
 
+## Selección de modelo (PR A de Asistir)
+
+Antes del golden dataset, una prueba chica y fija para elegir el modelo:
+`cd backend && uv run python -m tests.evals.compare_models --label cpu` (o `--label gpu`). Usa el `OllamaClient` real y
+dos tools falsas con el contrato de `ToolSpec`; 5 casos × 2 repeticiones por modelo. El detalle queda en
+`backend/tests/evals/results/` (no se versiona). Resultado y análisis: **D-20** en `docs/DECISIONES.md`.
+
+| Métrica del script | Qué mide |
+|---|---|
+| `tool_accuracy_%` | Eligió la tool esperada (o ninguna, si era fuera de tema). |
+| `args_accuracy_%` | Los argumentos validan y respetan lo que el usuario dijo (presupuesto, marca excluida, ID); fuera de tema: no llama tools y redirige a la tienda. |
+| `category_%` | Completó la categoría opcional (informativo). |
+| `structured_valid_%` / `grounded_%` / `coherent_ids_%` | El JSON final valida contra `AssistantReply`; no inventa IDs ni precios; si recomienda en el texto, completa los IDs. |
+| `spanish_%` | Respondió en español cuando el usuario escribió en español. |
+| `latency_*`, `tokens_avg`, `load_s` | Costo: segundos por llamada, tokens y tiempo de carga del modelo. |
+
 ## Golden dataset (planificado)
 
 `backend/tests/evals/golden.yaml`: 10 a 15 casos (ambiguos, negaciones, fuera de tema, sin stock, comparación,

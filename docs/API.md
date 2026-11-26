@@ -204,7 +204,7 @@ No son endpoints, pero los comparten los tres recorridos:
 
 | Contrato | Archivo | Qué fija |
 |---|---|---|
-| `LLMClient` | `app/assistant/llm_client.py` | `chat(messages, tools=, response_schema=, timeout_seconds=) -> LLMResponse`; toda falla es `LLMError(retryable)`. Tipos `LLMMessage`, `ToolCall`, `LLMResponse`. |
+| `LLMClient` | `app/assistant/llm_client.py` | `chat(messages, tools=, response_schema=, timeout_seconds=) -> LLMResponse`; toda falla es `LLMError(retryable)`. Tipos `LLMMessage`, `ToolCall`, `LLMResponse {content, tool_calls, model, input_tokens, output_tokens, latency_ms}` (`latency_ms` agregado en el PR A de Asistir, campo con default: no rompe a nadie). |
 | Tools | `app/assistant/tools/base.py` | `ToolSpec` (nombre, descripción, `args_model` Pydantic estricto, handler, roles), `ToolRegistry.register/schemas_for/execute`, `ToolContext`, `ToolResult`. `execute` nunca lanza. |
 | Structured output | `app/assistant/schemas.py` | `AssistantReply {message, recommended_product_ids[≤5], compare_product_ids[0 o 2..4], needs_clarification, clarification_question}`. |
 | Errores de dominio | `app/errors.py` | `DomainError` → HTTP en la API y → `{"error": …}` en las tools. |
