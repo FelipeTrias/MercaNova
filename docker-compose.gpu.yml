@@ -1,0 +1,15 @@
+# Override OPCIONAL para correr Ollama en una GPU NVIDIA. El default (docker-compose.yml) usa CPU, que es lo que
+# funciona en cualquier máquina. Requiere drivers NVIDIA y, en Windows, Docker Desktop con WSL2.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+#
+# Verificación: `docker compose exec ollama ollama ps` muestra "100% GPU" en la columna PROCESSOR.
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
