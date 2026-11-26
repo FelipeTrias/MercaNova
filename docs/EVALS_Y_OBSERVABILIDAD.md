@@ -18,6 +18,13 @@ dos tools falsas con el contrato de `ToolSpec`; 5 casos × 2 repeticiones por mo
 | `spanish_%` | Respondió en español cuando el usuario escribió en español. |
 | `latency_*`, `tokens_avg`, `load_s` | Costo: segundos por llamada, tokens y tiempo de carga del modelo. |
 
+### Latencia por turno (para la stop condition de tiempo)
+
+`uv run python -m tests.evals.compare_models --turns 3 --models qwen2.5:7b --label cpu` mide 1 turno en frío y 3 en
+caliente, cada uno con el mismo esquema que el agente (tools hasta que el modelo responde + llamada final estructurada).
+qwen2.5:7b en CPU (Ryzen 7 7700X): **promedio 42.5 s, peor caso en caliente 56.5 s, en frío 80.6 s**, 3 llamadas por
+turno. Con eso se fijó `AGENT_TIMEOUT_SECONDS=120` y `OLLAMA_KEEP_ALIVE=30m` (**D-21**).
+
 ## Golden dataset (planificado)
 
 `backend/tests/evals/golden.yaml`: 10 a 15 casos (ambiguos, negaciones, fuera de tema, sin stock, comparación,

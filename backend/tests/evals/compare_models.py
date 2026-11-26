@@ -275,6 +275,96 @@ def summarize(report: ModelReport) -> dict[str, Any]:
     }
 
 
+# ---------- Latencia por turno (para dimensionar AGENT_TIMEOUT_SECONDS) ----------
+
+# En caliente se recorren en este orden (los más caros primero): con --turns 3 se miden los tres primeros.
+TURN_CASES: dict[str, str] = {
+    "recomendacion": NEED,
+    "comparar_dos": "Comparame el MN-HEA-0003 y el MN-HEA-0011: ¿cuánto sale cada uno y hay stock?",
+    "precio": "¿Cuánto sale el MN-HEA-0003 y hay stock?",
+    "fuera_de_tema": "Hola, ¿cómo estás? Contame un chiste.",
+}
+TURN_MAX_TOOL_STEPS = 4
+
+
+@dataclass
+class TurnResult:
+    case: str
+    cold: bool
+    llm_calls: int
+    total_s: float
+
+
+def _unload(base_url: str, model: str) -> None:
+    """Saca el modelo de memoria para medir el arranque en frío (lo que pasa tras 5 min sin uso)."""
+    import httpx
+
+    httpx.post(f"{base_url}/api/generate", json={"model": model, "keep_alive": 0}, timeout=60).raise_for_status()
+
+
+def run_turn(client: OllamaClient, registry: ToolRegistry, text: str) -> tuple[int, float]:
+    """Simula un turno como el del agente: tools hasta que el modelo responde, y después la llamada final estructurada."""
+    import time
+
+    ctx = ToolContext(db=None, session_id="turns", run_id="turns")  # type: ignore[arg-type]
+    tools = registry.schemas_for("customer")
+    messages = [LLMMessage(role="system", content=SYSTEM_PROMPT), LLMMessage(role="user", content=text)]
+    started = time.perf_counter()
+    calls = 0
+    for _ in range(TURN_MAX_TOOL_STEPS):
+        response = client.chat(messages, tools=tools)
+        calls += 1
+        if not response.tool_calls:
+            break
+        messages.append(LLMMessage(role="assistant", tool_calls=response.tool_calls))
+        for call in response.tool_calls:
+            result = registry.execute(call.name, call.arguments, ctx)
+            messages.append(LLMMessage(role="tool", name=call.name, tool_call_id=call.id, content=json.dumps(result.to_model_payload())))
+    final_messages = [LLMMessage(role="system", content=SYSTEM_PROMPT + FINAL_INSTRUCTIONS), *messages[1:]]
+    client.chat(final_messages, response_schema=AssistantReply.model_json_schema())
+    calls += 1
+    return calls, round(time.perf_counter() - started, 2)
+
+
+def measure_turns(model: str, base_url: str, timeout: float, warm_turns: int, cold_runs: int = 1) -> list[TurnResult]:
+    """Mide turnos completos: `cold_runs` en frío (modelo descargado de memoria) y `warm_turns` en caliente."""
+    client = OllamaClient(model=model, base_url=base_url, timeout_seconds=timeout)
+    registry = _registry()
+    results: list[TurnResult] = []
+    for _ in range(cold_runs):
+        _unload(base_url, model)
+        calls, total = run_turn(client, registry, TURN_CASES["recomendacion"])
+        results.append(TurnResult("recomendacion", True, calls, total))
+    cases = list(TURN_CASES.items())
+    for index in range(warm_turns):
+        case, text = cases[index % len(cases)]
+        calls, total = run_turn(client, registry, text)
+        results.append(TurnResult(case, False, calls, total))
+    return results
+
+
+def _print_turns(model: str, label: str, results: list[TurnResult]) -> dict[str, Any]:
+    warm = [r.total_s for r in results if not r.cold]
+    cold = [r.total_s for r in results if r.cold]
+    summary = {
+        "model": model,
+        "label": label,
+        "turnos_caliente": len(warm),
+        "prom_s": round(statistics.mean(warm), 1),
+        "p95_s": round(sorted(warm)[max(0, round(0.95 * len(warm)) - 1)], 1),
+        "max_s": round(max(warm), 1),
+        "frio_max_s": round(max(cold), 1) if cold else None,
+        "llamadas_por_turno": f"{min(r.llm_calls for r in results)}-{max(r.llm_calls for r in results)}",
+    }
+    print("| " + " | ".join(summary) + " |")
+    print("|" + "---|" * len(summary))
+    print("| " + " | ".join(str(v) for v in summary.values()) + " |")
+    print("\n| caso | frío | llamadas | segundos |\n|---|---|---|---|")
+    for r in results:
+        print(f"| {r.case} | {'sí' if r.cold else 'no'} | {r.llm_calls} | {r.total_s} |")
+    return summary
+
+
 def main(argv: list[str] | None = None) -> int:
     """Corre la comparación, imprime una tabla Markdown y guarda el detalle en JSON."""
     parser = argparse.ArgumentParser(description="Compara modelos de Ollama para el asistente.")
@@ -283,9 +373,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base-url", default="http://localhost:11434")
     parser.add_argument("--timeout", type=float, default=300)
     parser.add_argument("--repetitions", type=int, default=2)
+    parser.add_argument("--turns", type=int, default=0, help="Si es > 0, mide 1 turno en frío y N turnos completos en caliente, en vez de comparar.")
     args = parser.parse_args(argv)
     if args.repetitions < 1:
         parser.error("--repetitions tiene que ser al menos 1")
+
+    if args.turns > 0:
+        RESULTS_DIR.mkdir(exist_ok=True)
+        stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
+        for model in args.models:
+            results = measure_turns(model, args.base_url, args.timeout, args.turns)
+            summary = _print_turns(model, args.label, results)
+            target = RESULTS_DIR / f"{stamp}_turns_{model.replace(':', '-')}_{args.label}.json"
+            target.write_text(json.dumps({"summary": summary, "turns": [asdict(r) for r in results]}, indent=2, ensure_ascii=False), encoding="utf-8")
+            print(f"\nDetalle guardado en {target}\n")
+        return 0
 
     reports = [run_model(model, args.label, args.base_url, args.timeout, args.repetitions) for model in args.models]
     summaries = [summarize(report) for report in reports]

@@ -1,12 +1,19 @@
 # MercaNova: todo se levanta con `docker compose up --build`.
 # Las variables se leen de .env (copiar desde .env.example). Ver README.md.
 
+# Nombre fijo: los volúmenes se llaman siempre mercanova_backend-data y mercanova_ollama-models,
+# sin importar el nombre de la carpeta donde se clonó el repo.
+name: mercanova
+
 services:
   # Servidor de modelos local (LLM + embeddings).
   ollama:
     image: ollama/ollama:0.40.17
     volumes:
       - ollama-models:/root/.ollama
+    environment:
+      # El modelo queda en memoria 30 min sin uso (default de Ollama: 5 min). Recargarlo en CPU suma ~25 s al turno (D-21).
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-30m}
     ports:
       - "11434:11434"
     healthcheck:

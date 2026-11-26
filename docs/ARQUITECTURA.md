@@ -84,6 +84,11 @@ sequenceDiagram
   **Nunca** en tools que modifican estado (`add_to_cart`), para no duplicar el efecto.
 - **Fallback parcial:** si `get_price_and_stock` obtiene el precio pero no el stock, devuelve el precio igual con el stock
   marcado como no verificado, y el asistente lo dice ("no pude verificar el stock, el precio es X").
+- **IDs e idioma resueltos en código, no solo en el prompt** (pedido del equipo a partir de D-20):
+  - el structured output exige IDs cuando hay recomendación: si `message` recomienda productos, `recommended_product_ids`
+    no puede venir vacío (validación del schema); si no valida, se reintenta una vez pidiendo el formato y después fallback;
+  - un guardrail detecta la respuesta en inglés cuando el usuario escribió en español y reintenta una vez;
+  - se registra como decisión con `mercanova-decision-record`.
 - **Deadline del turno:** el loop pasa a cada llamada `timeout_seconds = min(LLM_TIMEOUT_SECONDS, tiempo restante del turno)`,
   para que los reintentos del `RetryingLLMClient` no superen `AGENT_TIMEOUT_SECONDS`.
 
