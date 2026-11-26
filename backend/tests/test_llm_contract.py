@@ -52,7 +52,9 @@ def test_tool_call_rechaza_argumentos_que_no_son_objeto(arguments: str) -> None:
 
 
 def test_assistant_reply_valido() -> None:
-    reply = AssistantReply.model_validate_json('{"message": "Te recomiendo estos", "recommended_product_ids": ["MN-HEA-0001", "MN-HEA-0002"]}')
+    reply = AssistantReply.model_validate_json(
+        '{"intent": "recommend", "message": "Te recomiendo estos", "recommended_product_ids": ["MN-HEA-0001", "MN-HEA-0002"]}'
+    )
 
     assert reply.recommended_product_ids == ["MN-HEA-0001", "MN-HEA-0002"]
     assert not reply.needs_clarification
@@ -61,11 +63,28 @@ def test_assistant_reply_valido() -> None:
 @pytest.mark.parametrize(
     "payload",
     [
-        '{"message": "x", "recommended_product_ids": ["auriculares"]}',
-        '{"message": "x", "compare_product_ids": ["MN-HEA-0001"]}',
-        '{"message": "x", "needs_clarification": true}',
-        '{"message": "x", "price": 10}',
-        '{"message": ""}',
+        '{"intent": "out_of_scope", "message": "Solo puedo ayudarte con compras en MercaNova."}',
+        '{"intent": "clarify", "message": "¿Para qué lo vas a usar?", "needs_clarification": true, "clarification_question": "¿Para qué lo vas a usar?"}',
+        '{"intent": "compare", "message": "Comparación", "compare_product_ids": ["MN-HEA-0001", "MN-HEA-0002"]}',
+        '{"intent": "inform", "message": "El MN-HEA-0001 sale USD 100."}',
+    ],
+)
+def test_assistant_reply_acepta_cada_intent_bien_formado(payload: str) -> None:
+    AssistantReply.model_validate_json(payload)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        '{"intent": "inform", "message": "x", "recommended_product_ids": ["auriculares"]}',
+        '{"intent": "inform", "message": "x", "compare_product_ids": ["MN-HEA-0001"]}',
+        '{"intent": "inform", "message": "x", "needs_clarification": true}',
+        '{"intent": "inform", "message": "x", "price": 10}',
+        '{"intent": "inform", "message": ""}',
+        '{"message": "Te recomiendo el Aether"}',
+        '{"intent": "recommend", "message": "Te recomiendo el Aether Calm"}',
+        '{"intent": "compare", "message": "Comparo", "compare_product_ids": []}',
+        '{"intent": "clarify", "message": "¿Qué uso?"}',
     ],
 )
 def test_assistant_reply_rechaza_salidas_invalidas(payload: str) -> None:

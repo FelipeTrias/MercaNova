@@ -48,6 +48,45 @@ def test_pasa_tools_schema_y_timeout_al_cliente_envuelto() -> None:
     assert llm.calls[0]["timeout_seconds"] == 12
 
 
+def test_el_timeout_es_presupuesto_total_y_no_reintenta_si_no_alcanza() -> None:
+    now = {"t": 0.0}
+
+    def clock() -> float:
+        return now["t"]
+
+    class SlowFailingLLM(FakeLLM):
+        def chat(self, messages, **kwargs):  # type: ignore[no-untyped-def]
+            self.calls.append(kwargs)
+            now["t"] += 9.0  # cada intento consume 9 s antes de fallar
+            raise LLMError("timeout")
+
+    llm = SlowFailingLLM([])
+    client = RetryingLLMClient(llm, max_attempts=3, base_delay_seconds=0.5, sleep=lambda s: now.__setitem__("t", now["t"] + s), clock=clock)
+
+    with pytest.raises(LLMError):
+        client.chat(MESSAGES, timeout_seconds=11)
+
+    # 11 s - 9 s del intento - 0.5 s de espera = 1.5 s, menos que el mínimo útil (2 s): no reintenta.
+    assert len(llm.calls) == 1
+    assert llm.calls[0]["timeout_seconds"] == 11
+
+
+def test_cada_intento_recibe_el_tiempo_que_queda() -> None:
+    now = {"t": 0.0}
+    llm = FakeLLM([LLMError("timeout"), FakeLLM.final("ok")])
+    original = llm.chat
+
+    def chat_that_takes_5s(messages, **kwargs):  # type: ignore[no-untyped-def]
+        now["t"] += 5.0
+        return original(messages, **kwargs)
+
+    llm.chat = chat_that_takes_5s  # type: ignore[method-assign]
+    client = RetryingLLMClient(llm, max_attempts=3, base_delay_seconds=1.0, sleep=lambda s: now.__setitem__("t", now["t"] + s), clock=lambda: now["t"])
+
+    assert client.chat(MESSAGES, timeout_seconds=30).content == "ok"
+    assert [call["timeout_seconds"] for call in llm.calls] == [30, 24]  # 30 - 5 s del primer intento - 1 s de espera
+
+
 def test_el_envoltorio_cumple_la_interfaz() -> None:
     assert isinstance(RetryingLLMClient(FakeLLM([])), LLMClient)
     with pytest.raises(ValueError):

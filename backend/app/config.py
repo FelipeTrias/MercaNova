@@ -22,8 +22,9 @@ class Settings(BaseSettings):
     embedding_model: str = "bge-m3"
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
-    llm_timeout_seconds: int = Field(default=60, ge=5, le=600)
+    llm_timeout_seconds: int = Field(default=90, ge=5, le=600)
     llm_max_attempts: int = Field(default=3, ge=1, le=5)
+    llm_max_output_tokens: int = Field(default=400, ge=64, le=4000)
 
     # Voz
     whisper_model: str = "small"
@@ -37,7 +38,7 @@ class Settings(BaseSettings):
     max_agent_steps: int = Field(default=6, ge=1, le=20)
     agent_timeout_seconds: int = Field(default=120, ge=5, le=600)
     agent_max_tokens: int = Field(default=12000, ge=500)
-    chat_history_turns: int = Field(default=6, ge=1, le=50)
+    chat_history_turns: int = Field(default=3, ge=0, le=20)
 
     # Checkout
     checkout_token_ttl_seconds: int = Field(default=600, ge=30)

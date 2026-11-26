@@ -11,6 +11,7 @@ from app.api import health
 from app.api.errors import register_error_handlers
 from app.config import APP_NAME, APP_VERSION, get_settings
 from app.db.session import get_engine, init_db
+from app.observability.logging import configure_logging
 from app.seed.seed import run_seed
 
 API_PREFIX = "/api"
@@ -22,7 +23,7 @@ logger = logging.getLogger("mercanova")
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Inicializa la base antes de aceptar requests."""
-    logging.basicConfig(level=get_settings().log_level, format="%(levelname)s %(name)s %(message)s")
+    configure_logging(get_settings().log_level)  # logs JSON en stdout (D-24)
     engine = get_engine()
     init_db(engine)
     with Session(engine) as session:

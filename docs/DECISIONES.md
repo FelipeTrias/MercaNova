@@ -297,7 +297,8 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
 
 ## D-21 · Timeout del turno de 120 s, timeout por llamada de 60 s y modelo en memoria 30 min
 
-- **Fecha:** 2026-11-25 · **Estado:** Vigente · **Relacionado:** D-20, `AGENT_TIMEOUT_SECONDS`, `LLM_TIMEOUT_SECONDS`, `OLLAMA_KEEP_ALIVE`, `docker-compose.yml`, `frontend/nginx.conf`
+- **Fecha:** 2026-11-25 · **Estado:** Vigente (actualizada el 2026-11-26) · **Relacionado:** D-20, `AGENT_TIMEOUT_SECONDS`, `LLM_TIMEOUT_SECONDS`, `OLLAMA_KEEP_ALIVE`, `docker-compose.yml`, `frontend/nginx.conf`
+- **Actualización 2026-11-26 (PR B):** `LLM_TIMEOUT_SECONDS` pasa de 60 a **90 s**. Con el loop real, la llamada final con JSON estructurado (`format` de Ollama) tardó **67–79 s** en CPU (~2 tokens/s: la generación con esquema forzado es más lenta que la libre), así que 60 s cortaba respuestas sanas. Además se vio que si el cliente corta una llamada por timeout, Ollama sigue procesándola y la próxima queda en cola: un timeout por llamada demasiado bajo provoca fallas en cascada. El tope del turno sigue en 120 s; cada llamada recibe `min(90 s, tiempo restante del turno)`. Ver D-22.
 - **Problema:** dimensionar la stop condition de tiempo del agente con datos reales y no a ojo. Un timeout corto corta
   turnos que iban a terminar bien; uno largo deja al usuario esperando sin respuesta. El docente probablemente corre en CPU.
 - **Alternativas:** (a) 60 s; (b) 120 s; (c) 180 s o más. Para la carga del modelo: (d) dejar el keep-alive de Ollama en
@@ -325,3 +326,48 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   de 3 llamadas (hasta `MAX_AGENT_STEPS=6`), en CPU puede cortarse por tiempo: el agente responde con un mensaje honesto
   ("no pude completar la búsqueda, ¿podés reformular?"). El keep-alive de 30 min mantiene ~5 GB de RAM ocupados mientras
   la app está en uso. La medición es chica (4 turnos); el PR F mide latencia p95 con el golden dataset.
+
+## D-23 · Consistencia de la respuesta final en código: `intent` obligatorio, IDs exigidos e idioma verificado
+
+- **Fecha:** 2026-11-26 · **Estado:** Vigente · **Relacionado:** RF-04, RF-05, RF-18, D-20, `app/assistant/schemas.py`, `app/assistant/language.py`, `app/assistant/agent.py`
+- **Problema:** en la medición de D-20, sin instrucciones explícitas los tres modelos recomendaban productos en el texto
+  y dejaban `recommended_product_ids` vacío (el frontend no habría mostrado tarjetas), y los qwen respondían en inglés
+  porque el catálogo está en inglés. El prompt lo corrigió en esa prueba, pero depender del prompt contradice "las reglas
+  críticas van en código".
+- **Alternativas:** (a) solo instrucciones en el prompt; (b) reglas en el schema y en el loop, con reintento; (c) además
+  "arreglar" la respuesta en código (por ejemplo, completar los IDs buscando nombres en el texto).
+- **Decisión:** (b).
+  - `AssistantReply.intent` es obligatorio (`recommend`, `compare`, `clarify`, `inform`, `out_of_scope`) y el validador
+    exige lo que corresponde: `recommend` sin IDs, `compare` con menos de 2 IDs o `clarify` sin pregunta son inválidos.
+  - El loop agrega un chequeo con los productos vistos en las tools del turno: si el texto nombra uno de esos productos
+    con palabras de recomendación y no hay IDs, la respuesta es inválida aunque el `intent` diga otra cosa.
+  - `language_mismatch` (heurística de palabras funcionales, sin dependencias) detecta respuesta en inglés a un usuario
+    que escribió en español.
+  - Flujo: si el modelo ya devolvió JSON válido en el loop, se usa; si no, llamada final con structured output; si esa
+    respuesta tiene un problema, **una** corrección explicando el problema. Si sigue inválida → fallback seguro. Si lo
+    único que falla es el idioma después de la corrección, se entrega igual y queda logueado (la información es correcta).
+- **Justificación:** el schema y el loop son determinísticos y testeables con `FakeLLM` (tests de `test_agent.py`); el
+  prompt sigue ayudando a que el modelo acierte de primera, pero no es la garantía. (c) se descartó: completar IDs a
+  partir del texto puede agregar un producto que se nombró para desaconsejarlo.
+- **Trade-offs:** una corrección cuesta una llamada más al LLM (en CPU, decenas de segundos); se limita a una. La
+  detección de idioma es heurística: ante la duda devuelve "unknown" y no corrige.
+
+## D-24 · Logs estructurados propios en JSON con `run_id` por turno
+
+- **Fecha:** 2026-11-26 · **Estado:** Vigente · **Relacionado:** RNF-04, `app/observability/logging.py`, `app/assistant/agent.py`, `docs/EVALS_Y_OBSERVABILIDAD.md`
+- **Problema:** para depurar y medir el agente hay que poder seguir cada turno: qué llamadas hizo al LLM, qué tools pidió,
+  con qué argumentos, qué devolvieron, cuánto tardaron y cuántos tokens usaron, sin filtrar datos personales.
+- **Alternativas:** (a) `print`/logs de texto libre; (b) logs JSON propios con un `run_id` por turno; (c) una plataforma
+  de trazas (Langfuse, MLflow Tracing) desde ahora.
+- **Decisión:** (b). `configure_logging` deja todos los logs de la app en JSON (una línea por evento). El agente emite
+  `turn_started`, `llm_call` (paso, tokens, latencia, tools pedidas), `tool_call` (argumentos, resultado recortado,
+  error, intento, duración), `final_repair`, `turn_stopped` y `turn_finished` (motivo de corte, tokens totales, duración,
+  IDs recomendados), todos con el mismo `run_id`, que también se guarda en `chat_messages` y vuelve en `ChatResponse`.
+  Antes de escribir se borran claves sensibles (email, dirección, nombre del cliente, api_key), se enmascaran emails y
+  API keys en los textos y se recortan los valores largos; el `session_id` se loguea como hash y el mensaje del usuario
+  solo como largo.
+- **Justificación:** cubre lo que pidió el docente (ID de ejecución, cada tool call con argumentos, resultado, duración y
+  errores, sin secretos ni datos personales) sin agregar servicios a Docker. Las líneas JSON se pueden filtrar con `jq`
+  o importar después a una herramienta de trazas. La comparación formal con MLflow y Langfuse se documenta en el PR F.
+- **Trade-offs:** no hay interfaz gráfica para navegar las trazas; para el volumen del prototipo alcanza con
+  `docker compose logs backend | grep run_...`.

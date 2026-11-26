@@ -51,6 +51,11 @@ class ToolSpec:
     args_model: type[BaseModel]
     handler: ToolHandler
     allowed_roles: frozenset[Role] = field(default_factory=lambda: frozenset({"customer"}))
+    # Campos del resultado que le sirven al modelo (contexto mínimo, D-22). Se aplica a las claves de los dicts en
+    # cualquier nivel, también dentro de listas. None = sin filtro (el loop igual aplica la red de seguridad).
+    model_fields: frozenset[str] | None = None
+    # True si la tool no modifica estado: solo esas se reintentan ante errores transitorios (nunca add_to_cart).
+    read_only: bool = False
 
     # Schema en formato function-calling (Ollama y OpenAI usan el mismo formato).
     def function_schema(self) -> dict[str, Any]:
@@ -105,6 +110,11 @@ class ToolRegistry:
     def names(self) -> list[str]:
         """Nombres registrados, en orden de registro."""
         return list(self._tools)
+
+    # Devuelve la definición de una tool, o None si no existe.
+    def get(self, name: str) -> ToolSpec | None:
+        """Busca una tool por nombre."""
+        return self._tools.get(name)
 
     # Schemas de las tools que el rol tiene permitidas (lo único que ve el modelo).
     def schemas_for(self, role: Role) -> list[dict[str, Any]]:

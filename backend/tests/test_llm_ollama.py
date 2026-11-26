@@ -50,6 +50,7 @@ def test_respuesta_normal_con_tokens_y_latencia() -> None:
     assert body["model"] == "qwen2.5:7b"
     assert body["stream"] is False
     assert body["options"]["num_ctx"] == OLLAMA_NUM_CTX
+    assert body["options"]["num_predict"] == 400  # tope de tokens de salida (D-22)
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
 
 

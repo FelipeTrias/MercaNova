@@ -188,6 +188,14 @@ Request: `{session_id, message}` (1 a 1000 caracteres).
 - `fallback: true` → el LLM falló y se devolvió la respuesta segura; la app sigue funcionando.
 - Errores: 422 por validación. Las fallas del LLM **no** son error HTTP: vuelven como `fallback: true`.
 
+### `POST /api/chat/stream` y `GET /api/chat/status` (planificados, PR D de Asistir)
+- `POST /api/chat/stream`: mismo request que `/api/chat`; responde `text/event-stream` con eventos `step`
+  (`{type, label, tool}`: "Buscando productos…", "Consultando precio y stock…") a medida que ocurren y un evento
+  `final` con el `ChatResponse` completo (o `error`). `/api/chat` queda como versión sin streaming.
+- `GET /api/chat/status`: `{provider, model, accelerated: bool | null}`. `accelerated` sale de `/api/ps` de Ollama
+  (memoria de GPU usada por el modelo); el chat avisa que la respuesta puede tardar hasta un minuto si no es `true`.
+Son endpoints solo de Asistir: no cambian nada de Descubrir ni de Comprar.
+
 ### `GET /api/chat/history?session_id=&limit=50` → `ChatMessageOut[]`
 `{role, content, created_at, recommended_product_ids[]}`, en orden cronológico.
 
@@ -205,7 +213,8 @@ No son endpoints, pero los comparten los tres recorridos:
 | Contrato | Archivo | Qué fija |
 |---|---|---|
 | `LLMClient` | `app/assistant/llm_client.py` | `chat(messages, tools=, response_schema=, timeout_seconds=) -> LLMResponse`; toda falla es `LLMError(retryable)`. Tipos `LLMMessage`, `ToolCall`, `LLMResponse {content, tool_calls, model, input_tokens, output_tokens, latency_ms}` (`latency_ms` agregado en el PR A de Asistir, campo con default: no rompe a nadie). |
-| Tools | `app/assistant/tools/base.py` | `ToolSpec` (nombre, descripción, `args_model` Pydantic estricto, handler, roles), `ToolRegistry.register/schemas_for/execute`, `ToolContext`, `ToolResult`. `execute` nunca lanza. |
-| Structured output | `app/assistant/schemas.py` | `AssistantReply {message, recommended_product_ids[≤5], compare_product_ids[0 o 2..4], needs_clarification, clarification_question}`. |
+| Tools | `app/assistant/tools/base.py` | `ToolSpec` (nombre, descripción, `args_model` Pydantic estricto, handler, roles, **`model_fields`** = campos del resultado que ve el modelo, **`read_only`** = se puede reintentar), `ToolRegistry.register/get/schemas_for/execute`, `ToolContext`, `ToolResult`. `execute` nunca lanza. `model_fields` y `read_only` se agregaron en el PR B de Asistir con default: no rompen a nadie. |
+| Structured output | `app/assistant/schemas.py` | `AssistantReply {intent, message, recommended_product_ids[≤5], compare_product_ids[0 o 2..4], needs_clarification, clarification_question}`. `intent` (`recommend`/`compare`/`clarify`/`inform`/`out_of_scope`) es obligatorio y condiciona los demás campos (D-23). Solo lo usa Asistir. |
+| Agente | `app/assistant/agent.py` | `ShoppingAgent.run_turn(db, session_id, mensaje, on_event=) -> AgentResult` (campos de `ChatResponse` + `stop_reason`, tokens, duración). `AgentEvent {type, label, step, tool, ok}` para el progreso. |
 | Errores de dominio | `app/errors.py` | `DomainError` → HTTP en la API y → `{"error": …}` en las tools. |
 | Fakes de test | `backend/tests/fakes.py`, `backend/tests/factories.py` | `FakeLLM` guionado y `make_product(db, price=, stock=)`. |

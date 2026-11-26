@@ -121,5 +121,6 @@ docs/       arquitectura, decisiones, modelo de datos, evals, uso de IA y la let
 - [docs/MODELO_DATOS.md](docs/MODELO_DATOS.md): tablas y datos agregados.
 - [docs/REQUERIMIENTOS.md](docs/REQUERIMIENTOS.md): matriz de trazabilidad RF/RNF → implementación → test → estado.
 - [docs/CASOS_LIMITE.md](docs/CASOS_LIMITE.md): casos límite con comportamiento esperado y test.
+- [docs/LIMITACIONES.md](docs/LIMITACIONES.md): limitaciones conocidas (latencia en CPU, calidad del modelo local) y trabajo futuro.
 - [docs/EVALS_Y_OBSERVABILIDAD.md](docs/EVALS_Y_OBSERVABILIDAD.md): golden dataset, métricas y logs.
 - [docs/USO_IA.md](docs/USO_IA.md): registro del uso del coding agent.
