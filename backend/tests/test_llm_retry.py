@@ -41,7 +41,8 @@ def test_no_reintenta_errores_no_transitorios() -> None:
 def test_pasa_tools_schema_y_timeout_al_cliente_envuelto() -> None:
     llm = FakeLLM([FakeLLM.final("ok")])
 
-    RetryingLLMClient(llm).chat(MESSAGES, tools=[{"type": "function"}], response_schema={"type": "object"}, timeout_seconds=12)
+    # Reloj fijo: con el reloj real, el tiempo restante da 11.99999… según la resolución del sistema (falló en la CI).
+    RetryingLLMClient(llm, clock=lambda: 0.0).chat(MESSAGES, tools=[{"type": "function"}], response_schema={"type": "object"}, timeout_seconds=12)
 
     assert llm.calls[0]["tools"] == [{"type": "function"}]
     assert llm.calls[0]["response_schema"] == {"type": "object"}
