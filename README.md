@@ -36,14 +36,37 @@ la conexión). Quedan guardados en el volumen `ollama-models` y no se vuelven a 
 Al arrancar, el backend crea las tablas y carga el Excel en SQLite si la base está vacía. Para recargar el catálogo
 desde cero: `cd backend && uv run python -m app.seed --reset` (borra también carritos y órdenes de prueba).
 
-**GPU NVIDIA (opcional):** el default corre Ollama en CPU, que funciona en cualquier máquina pero tarda ~10 s por llamada
-al modelo. Con una GPU NVIDIA (en Windows, Docker Desktop con WSL2) baja a ~1 s:
+> **⚠ Velocidad del asistente en CPU.** Sin GPU, cada respuesta del asistente con `qwen2.5:7b` tarda **entre 25 y 60
+> segundos** (medido en un Ryzen 7 7700X: promedio 42 s), y la **primera** después de un rato sin uso, ~80 s, porque Ollama
+> vuelve a cargar el modelo en memoria. El tope por turno es de 120 s (`AGENT_TIMEOUT_SECONDS`, D-21). Todo lo demás de
+> la app (catálogo, carrito, checkout) no usa el modelo y responde al instante.
+> Para que el asistente responda en 2–5 s: usá una GPU NVIDIA (abajo) o `LLM_PROVIDER=openai` con una API key.
+
+**GPU NVIDIA (opcional):** con una GPU NVIDIA (en Windows, Docker Desktop con WSL2) el asistente es ~10 veces más rápido:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
 ```
 
-Para borrar todo, incluida la base de datos y los modelos: `docker compose down -v`.
+### Volúmenes y reseteo
+
+| Volumen | Contenido | Se borra con |
+|---|---|---|
+| `mercanova_backend-data` | Base SQLite (catálogo, carritos, órdenes, chat) e índice de Chroma | reseteo de la base (abajo) |
+| `mercanova_ollama-models` | Modelos de Ollama (~6 GB) | solo `docker compose down -v` |
+
+**Resetear solo la base** (vuelve a cargar el Excel al arrancar; **no** vuelve a bajar los modelos):
+
+```bash
+docker compose stop backend
+docker compose rm -f backend
+docker volume rm mercanova_backend-data
+docker compose up -d backend
+```
+
+Si solo querés recargar el catálogo sin borrar el índice: `docker compose exec backend python -m app.seed --reset`.
+
+⚠ `docker compose down -v` borra **todo**, incluidos los modelos: la próxima vez `ollama-init` los vuelve a descargar.
 
 ## Variables de entorno
 

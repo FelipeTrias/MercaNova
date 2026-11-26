@@ -294,3 +294,34 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
 - **Trade-offs:** en CPU el 7b es ~2× más lento que el 3b y ocupa ~5 GB de RAM con contexto de 8k. Es una prueba chica
   (10 llamadas por modelo), no el golden dataset: el PR F la amplía. OpenAI quedó implementado y testeado solo con HTTP
   simulado (no hay API key en el equipo).
+
+## D-21 · Timeout del turno de 120 s, timeout por llamada de 60 s y modelo en memoria 30 min
+
+- **Fecha:** 2026-11-25 · **Estado:** Vigente · **Relacionado:** D-20, `AGENT_TIMEOUT_SECONDS`, `LLM_TIMEOUT_SECONDS`, `OLLAMA_KEEP_ALIVE`, `docker-compose.yml`, `frontend/nginx.conf`
+- **Problema:** dimensionar la stop condition de tiempo del agente con datos reales y no a ojo. Un timeout corto corta
+  turnos que iban a terminar bien; uno largo deja al usuario esperando sin respuesta. El docente probablemente corre en CPU.
+- **Alternativas:** (a) 60 s; (b) 120 s; (c) 180 s o más. Para la carga del modelo: (d) dejar el keep-alive de Ollama en
+  5 min; (e) subirlo a 30 min.
+- **Decisión:** (b) `AGENT_TIMEOUT_SECONDS=120`, `LLM_TIMEOUT_SECONDS=60` por llamada y (e) `OLLAMA_KEEP_ALIVE=30m`. El
+  proxy de nginx (`proxy_read_timeout 180s`) queda por encima del timeout del turno, así el corte lo decide el agente y
+  devuelve un mensaje claro en vez de un 504.
+- **Justificación (medición):** `uv run python -m tests.evals.compare_models --turns 3 --models qwen2.5:7b --label cpu`,
+  turnos completos como los del agente (tools hasta que el modelo responde + llamada final estructurada), Ryzen 7 7700X
+  en CPU, 2026-11-25:
+
+  | Turno | Llamadas al LLM | Segundos |
+  |---|---|---|
+  | Recomendación, modelo en frío | 3 | **80.6** |
+  | Recomendación, en caliente | 3 | 56.5 |
+  | Comparar dos productos, en caliente | 3 | 46.9 |
+  | Precio de un ID, en caliente | 3 | 24.1 |
+  | **En caliente: promedio / peor** | | **42.5 / 56.5** |
+
+  120 s cubre el peor caso medido (81 s en frío) con ~50 % de margen; 60 s cortaría la mitad de los turnos en CPU.
+  La llamada individual más lenta fue de ~27 s, así que 60 s por llamada no corta llamadas sanas. En GPU (RTX 5060 Ti)
+  las llamadas bajan a ~1 s y un turno a 2–5 s (D-20). El arranque en frío suma ~24 s: con el keep-alive de 5 min de
+  Ollama ocurriría a mitad de una demo; con 30 min no.
+- **Trade-offs:** en CPU la experiencia es lenta (el README lo avisa y ofrece GPU u OpenAI). Si un turno necesita más
+  de 3 llamadas (hasta `MAX_AGENT_STEPS=6`), en CPU puede cortarse por tiempo: el agente responde con un mensaje honesto
+  ("no pude completar la búsqueda, ¿podés reformular?"). El keep-alive de 30 min mantiene ~5 GB de RAM ocupados mientras
+  la app está en uso. La medición es chica (4 turnos); el PR F mide latencia p95 con el golden dataset.
