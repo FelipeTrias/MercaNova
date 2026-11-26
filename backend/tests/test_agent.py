@@ -294,7 +294,8 @@ def test_listo_en_el_loop_dispara_la_llamada_final_estructurada(db_session: Sess
     assert result.recommended_product_ids == ["MN-HEA-0003"]
     final_call = llm.calls[2]
     assert final_call["response_schema"] is not None and final_call["tools"] is None
-    assert "Ahora escribí la respuesta" in final_call["messages"][0].content
+    assert final_call["messages"][0].content == prompts.SYSTEM_PROMPT  # el system no cambia: se reutiliza la caché
+    assert "Ahora escribí la respuesta" in final_call["messages"][-1].content
     assert "no es válida" not in final_call["messages"][-1].content  # es el camino normal, no una corrección
 
 

@@ -104,9 +104,9 @@ class AgentConfig:
     """Stop conditions y límites del harness (configurables por .env)."""
 
     max_steps: int = 6
-    turn_timeout_seconds: float = 120.0
+    turn_timeout_seconds: float = 150.0
     max_tokens: int = 12000
-    llm_timeout_seconds: float = 90.0
+    llm_timeout_seconds: float = 60.0
     history_turns: int = 3
 
     @classmethod
@@ -337,7 +337,9 @@ class ShoppingAgent:
     ) -> tuple[AssistantReply | None, str | None]:
         """Devuelve (reply, problema) de la nueva respuesta."""
         emit("thinking", THINKING_LABEL)
-        final_messages = [LLMMessage(role="system", content=prompts.SYSTEM_PROMPT + "\n\n" + prompts.FINAL_FORMAT_INSTRUCTIONS), *messages[1:]]
+        # Las instrucciones van AL FINAL y el system prompt no cambia: Ollama reutiliza el contexto ya leído en el loop
+        # (caché del prefijo). Cambiar el system prompt obligaba a releer todo: 9.5 s contra 2.5 s en CPU (D-22).
+        final_messages = [*messages, LLMMessage(role="user", content=prompts.FINAL_FORMAT_INSTRUCTIONS)]
         if previous is not None and problem is not None:
             final_messages.append(LLMMessage(role="assistant", content=previous))
             final_messages.append(LLMMessage(role="user", content=prompts.REPAIR_TEMPLATE.format(problem=problem)))

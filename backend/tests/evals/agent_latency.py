@@ -160,8 +160,8 @@ def _log_to_file(target: Path) -> None:
     root.setLevel(logging.INFO)
 
 
-def compare(model: str, base_url: str) -> int:
-    """Mide 3 turnos en caliente con cada variante e imprime la tabla."""
+def compare(model: str, base_url: str, only_after: bool = False, rounds: int = 1) -> int:
+    """Mide 3 turnos en caliente por vuelta con cada variante e imprime la tabla."""
     RESULTS_DIR.mkdir(exist_ok=True)
     stamp = f"{datetime.now():%Y-%m-%d_%H%M}"
     _log_to_file(RESULTS_DIR / f"{stamp}_context_{model.replace(':', '-')}_logs.jsonl")
@@ -170,11 +170,11 @@ def compare(model: str, base_url: str) -> int:
     llm.chat([LLMMessage(role="user", content="hola")])  # carga el modelo: medimos en caliente
     rows: list[dict[str, Any]] = []
     before_registry = _registry(products, compact=False)
-    for case, text in TURNS.items():
+    for case, text in ([] if only_after else TURNS.items()):
         seconds, calls, tokens = turn_before(llm, before_registry, text)
         rows.append({"variante": "antes", "caso": case, "segundos": seconds, "llamadas": calls, "tokens_entrada": tokens})
         print(rows[-1], flush=True)
-    for case, text in TURNS.items():
+    for case, text in [item for _ in range(rounds) for item in TURNS.items()]:
         db = _db(with_history=True)
         agent = ShoppingAgent(llm, _registry(products, compact=True), AgentConfig(turn_timeout_seconds=600, max_tokens=100000))
         started = time.perf_counter()
@@ -185,6 +185,8 @@ def compare(model: str, base_url: str) -> int:
     print("\n| variante | prom. s | peor s | llamadas prom. | tokens de entrada prom. |\n|---|---|---|---|---|")
     for variant in ("antes", "después"):
         subset = [r for r in rows if r["variante"] == variant]
+        if not subset:
+            continue
         print(f"| {variant} | {statistics.mean(r['segundos'] for r in subset):.1f} | {max(r['segundos'] for r in subset):.1f} | "
               f"{statistics.mean(r['llamadas'] for r in subset):.1f} | {statistics.mean(r['tokens_entrada'] for r in subset):.0f} |")  # fmt: skip
     target = RESULTS_DIR / f"{stamp}_context_{model.replace(':', '-')}.json"
@@ -215,8 +217,12 @@ def main(argv: list[str] | None = None) -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--compare", action="store_true", help="Mide antes/después del contexto mínimo.")
     group.add_argument("--ask", metavar="MENSAJE", help="Corre un turno del agente con este mensaje.")
+    parser.add_argument("--only-after", action="store_true", help="Con --compare, mide solo la variante \"después\".")
+    parser.add_argument("--rounds", type=int, default=1, help="Vueltas de los 3 turnos (más vueltas = menos ruido).")
     args = parser.parse_args(argv)
-    return compare(args.model, args.base_url) if args.compare else ask(args.model, args.base_url, args.ask)
+    if args.compare:
+        return compare(args.model, args.base_url, args.only_after, args.rounds)
+    return ask(args.model, args.base_url, args.ask)
 
 
 if __name__ == "__main__":

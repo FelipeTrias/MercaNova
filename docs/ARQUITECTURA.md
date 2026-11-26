@@ -90,9 +90,10 @@ sequenceDiagram
 | Retry de tools | Hasta 3 intentos ante `TOOL_INTERNAL_ERROR`/`SERVICE_UNAVAILABLE`, **solo** si `read_only=True` | `agent.py` | Nunca duplicar un `add_to_cart` |
 | Retry del LLM | `RetryingLLMClient`: 3 intentos ante fallas transitorias, dentro del presupuesto de tiempo de la llamada | `llm_client.py` | Fallas de red u Ollama ocupado |
 | Stop: pasos | `MAX_AGENT_STEPS` (6) llamadas al LLM por turno, contando la final y la corrección | `agent.py` | Evitar loops de tools |
-| Stop: tiempo | `AGENT_TIMEOUT_SECONDS` (120); cada llamada recibe `min(LLM_TIMEOUT_SECONDS, tiempo restante)` | `agent.py` | Medido en CPU (D-21) |
+| Stop: tiempo | `AGENT_TIMEOUT_SECONDS` (150); cada llamada recibe `min(LLM_TIMEOUT_SECONDS (60), tiempo restante)` | `agent.py` | Medido en CPU (D-21) |
 | Stop: tokens | `AGENT_MAX_TOKENS` (12000) de entrada + salida por turno | `agent.py` | Tope de costo |
-| Tope de salida | `LLM_MAX_OUTPUT_TOKENS` (400) por llamada; la fase de tools cierra con "LISTO" | `llm_ollama.py`, `prompts.py` | En CPU la generación ronda 3 tokens/s (D-22) |
+| Tope de salida | `LLM_MAX_OUTPUT_TOKENS` (400) por llamada; la fase de tools cierra con "LISTO" | `llm_ollama.py`, `prompts.py` | En CPU se generan ~7 tokens/s (D-22) |
+| Caché del prefijo | El system prompt no cambia en el turno; las instrucciones de la respuesta final y de la corrección van al final | `agent.py` | Ollama no relee el contexto: 9.5 s → 2.5 s (D-22) |
 | Respuesta final | Structured output `AssistantReply` con `intent` obligatorio; IDs exigidos si hay recomendación; idioma verificado; **una** corrección y si no, fallback | `schemas.py`, `language.py`, `agent.py` | Reglas en código, no en el prompt (D-23) |
 | Fallback | Si el LLM falla tras los reintentos o se alcanza una stop condition: mensaje seguro, sin datos de productos; `fallback: true` | `prompts.py`, `agent.py` | La app nunca se cae ni inventa |
 | Observabilidad | `run_id` por turno; logs JSON de cada llamada al LLM, tool call, corrección y resumen del turno, sin datos personales | `observability/logging.py` | Depurar y medir (D-24) |
