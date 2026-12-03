@@ -3,7 +3,7 @@
 - `ingest_catalog`: arma los documentos, calcula embeddings con bge-m3 y los guarda (upsert, idempotente).
 - `ensure_index`: ingesta solo si al índice le faltan productos. Corre en el seed y al arrancar el backend.
 - `start_background_indexing`: al arrancar, indexa en un hilo aparte con reintentos, para que la API levante
-  enseguida aunque Ollama todavía esté descargando `bge-m3` (D-25). Mientras tanto la búsqueda usa texto simple.
+  enseguida aunque Ollama todavía esté descargando `bge-m3` (D-26). Mientras tanto la búsqueda usa texto simple.
 """
 
 import logging
@@ -14,14 +14,14 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Literal
 
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db.models import Product
 from app.rag.document_builder import build_catalog_documents
 from app.rag.embeddings import Embedder, EmbeddingError, OllamaEmbedder
-from app.rag.vector_store import ProductVectorStore, open_persistent_store
+from app.rag.vector_store import ProductVectorStore, VectorStoreError, open_persistent_store
 
 logger = logging.getLogger("mercanova.rag")
 
@@ -67,18 +67,18 @@ def ingest_catalog(db: Session, index: SearchIndex) -> IngestResult:
     return IngestResult(status="indexed", indexed=len(documents), total=index.store.count())
 
 
-# Indexa solo si al índice le faltan productos (vacío o base recargada). Nunca lanza por Ollama caído.
+# Indexa si al índice le falta algún producto de la base (vacío o desactualizado). Nunca lanza por Ollama o Chroma.
 def ensure_index(db: Session, index: SearchIndex) -> IngestResult:
     """Devuelve skipped si ya está completo, indexed si lo armó, unavailable si Ollama no respondió."""
-    products = db.scalar(select(func.count()).select_from(Product)) or 0
-    current = index.store.count()
-    if products > 0 and current >= products:
-        return IngestResult(status="skipped", indexed=0, total=current)
+    product_ids = set(db.scalars(select(Product.product_id)).all())
     try:
+        indexed_ids = index.store.ids()
+        if product_ids and product_ids <= indexed_ids:
+            return IngestResult(status="skipped", indexed=0, total=len(indexed_ids))
         return ingest_catalog(db, index)
-    except EmbeddingError as error:
-        logger.warning("No se pudo construir el índice RAG: %s", error.message)
-        return IngestResult(status="unavailable", indexed=0, total=current)
+    except (EmbeddingError, VectorStoreError) as error:
+        logger.warning("No se pudo construir el índice RAG: %s", error)
+        return IngestResult(status="unavailable", indexed=0, total=0)
 
 
 # Reintenta ensure_index hasta que Ollama responda (al arrancar el backend, en un hilo aparte).

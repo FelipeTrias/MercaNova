@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.assistant.tools.base import ToolContext, ToolSpec
 from app.rag.ingest import SearchIndex, get_search_index
 from app.services import catalog, search
-from app.services.catalog import CatalogScope
+from app.services.catalog import MAX_PRICE_FILTER, CatalogScope
 
 # Campos que ve el modelo (D-22). Se aplican a las claves de los dicts en cualquier nivel.
 SEARCH_MODEL_FIELDS = frozenset(
@@ -35,8 +35,8 @@ class SearchProductsArgs(BaseModel):
     query: str = Field(min_length=1, max_length=200, description="Qué busca el usuario, en inglés (el catálogo está en inglés). Ej: 'comfortable headphones for video calls'.")
     category: str | None = Field(default=None, max_length=100, description="Categoría exacta en inglés si el usuario la dijo (ej. 'Headphones', 'Monitors'). Omitila si no estás seguro.")
     brand: str | None = Field(default=None, max_length=100, description="Marca, solo si el usuario la pidió.")
-    min_price: float | None = Field(default=None, ge=0, description="Precio mínimo en USD.")
-    max_price: float | None = Field(default=None, ge=0, description="Presupuesto máximo en USD.")
+    min_price: float | None = Field(default=None, ge=0, le=MAX_PRICE_FILTER, allow_inf_nan=False, description="Precio mínimo en USD.")
+    max_price: float | None = Field(default=None, ge=0, le=MAX_PRICE_FILTER, allow_inf_nan=False, description="Presupuesto máximo en USD.")
     in_stock_only: bool = Field(default=False, description="true para traer solo productos con stock.")
 
 

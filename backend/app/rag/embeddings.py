@@ -30,7 +30,7 @@ class OllamaEmbedder:
 
     def __init__(self, base_url: str, model: str, timeout_seconds: float = 60.0) -> None:
         if not model.strip():
-            raise ValueError("EMBEDDING_MODEL está vacío. Configuralo en .env (ver .env.example).")
+            raise EmbeddingError("EMBEDDING_MODEL está vacío. Configuralo en .env (ver .env.example).")
         self.model = model
         self._client = ollama.Client(host=base_url, timeout=timeout_seconds)
 

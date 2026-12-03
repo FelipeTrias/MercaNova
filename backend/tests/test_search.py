@@ -7,7 +7,7 @@ from app.rag.ingest import ingest_catalog
 from app.services.catalog import CatalogError, CatalogScope
 from app.services.search import search_products
 from tests.catalog_data import seed_small_catalog
-from tests.rag_fakes import BrokenEmbedder, memory_index
+from tests.rag_fakes import BrokenEmbedder, BrokenStore, memory_index
 
 
 @pytest.fixture
@@ -94,3 +94,23 @@ def test_errores_de_validacion(db: Session, index, query: str, scope: CatalogSco
 def test_top_k_fuera_de_rango(db: Session, index) -> None:  # type: ignore[no-untyped-def]
     with pytest.raises(CatalogError):
         search_products(db, "headphones", CatalogScope(), index=index, top_k=0)
+
+
+def test_si_chroma_falla_usa_busqueda_por_palabras(db: Session) -> None:
+    index = memory_index(store=BrokenStore())
+
+    outcome = search_products(db, "headphones", CatalogScope(), index=index)
+
+    assert outcome.semantic is False
+    assert outcome.hits
+
+
+def test_indice_parcial_sin_los_candidatos_usa_busqueda_por_palabras(db: Session) -> None:
+    index = memory_index()
+    ingest_catalog(db, index)
+    index.store.delete(["MN-MON-0001"])  # el índice quedó desactualizado: le falta un candidato
+
+    outcome = search_products(db, "monitor", CatalogScope(category="Monitors"), index=index)
+
+    assert outcome.semantic is False
+    assert _ids(outcome) == ["MN-MON-0001"]

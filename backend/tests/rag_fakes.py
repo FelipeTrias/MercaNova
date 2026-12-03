@@ -9,7 +9,7 @@ from chromadb.config import Settings as ChromaSettings
 
 from app.rag.embeddings import EmbeddingError
 from app.rag.ingest import SearchIndex
-from app.rag.vector_store import ProductVectorStore, open_collection
+from app.rag.vector_store import ProductVectorStore, VectorStoreError, open_collection
 
 # Vocabulario chico: cada texto se convierte en el conteo de estas palabras (+1 dimensión para no tener vectores nulos).
 VOCABULARY = ("headphones", "calls", "gaming", "monitor", "office", "travel", "mouse", "keyboard", "noise", "photo")
@@ -47,6 +47,26 @@ def memory_store() -> ProductVectorStore:
     return open_collection(client, name=f"test-{uuid.uuid4().hex}")
 
 
-def memory_index(embedder: object | None = None) -> SearchIndex:
-    """SearchIndex con KeywordEmbedder (o el dado) y store vacío."""
-    return SearchIndex(embedder=embedder or KeywordEmbedder(), store=memory_store())  # type: ignore[arg-type]
+def memory_index(embedder: object | None = None, store: object | None = None) -> SearchIndex:
+    """SearchIndex con KeywordEmbedder y store vacío (o los dados)."""
+    return SearchIndex(embedder=embedder or KeywordEmbedder(), store=store or memory_store())  # type: ignore[arg-type]
+
+
+class BrokenStore:
+    """Simula un índice de Chroma que no se puede leer ni escribir (carpeta bloqueada, índice corrupto)."""
+
+    def count(self) -> int:
+        """Siempre falla."""
+        raise VectorStoreError("Chroma no responde (test).")
+
+    def ids(self) -> set[str]:
+        """Siempre falla."""
+        raise VectorStoreError("Chroma no responde (test).")
+
+    def upsert(self, *_args: object) -> None:
+        """Siempre falla."""
+        raise VectorStoreError("Chroma no responde (test).")
+
+    def query(self, *_args: object) -> list[object]:
+        """Siempre falla."""
+        raise VectorStoreError("Chroma no responde (test).")

@@ -4,7 +4,7 @@ Workflow determinístico sobre SQLite: precio y stock se leen de `prices` e `inv
 Lo usan los routers de `api/catalog.py`, la búsqueda del asistente (`services/search.py`) y las tools de catálogo.
 """
 
-from collections.abc import Sequence
+import math
 from dataclasses import dataclass
 
 from sqlalchemy import Select, and_, func, or_, select
@@ -30,6 +30,8 @@ from app.services.stock_rules import from_cents, stock_status, to_cents
 
 # Separador de los campos de lista del Excel ("office work; video calls").
 LIST_SEPARATOR = ";"
+# Tope de los filtros de precio en USD: el producto más caro del catálogo vale menos de 5.000.
+MAX_PRICE_FILTER = 1_000_000
 
 
 class CatalogError(DomainError):
@@ -73,7 +75,10 @@ def split_list(value: str | None) -> list[str]:
 
 # Valida el rango de precios antes de consultar.
 def _validate_scope(scope: CatalogScope) -> None:
-    """Lanza CatalogError si el rango de precios es imposible."""
+    """Lanza CatalogError si un precio no es un número razonable o el rango es imposible."""
+    for label, price in (("mínimo", scope.min_price), ("máximo", scope.max_price)):
+        if price is not None and not (math.isfinite(price) and 0 <= price <= MAX_PRICE_FILTER):
+            raise CatalogError(f"El precio {label} tiene que ser un número entre 0 y {MAX_PRICE_FILTER}.")
     if scope.min_price is not None and scope.max_price is not None and scope.min_price > scope.max_price:
         raise CatalogError(f"El precio mínimo ({scope.min_price}) no puede ser mayor que el máximo ({scope.max_price}).")
 
@@ -177,17 +182,6 @@ def scoped_summaries(db: Session, scope: CatalogScope) -> dict[str, ProductSumma
     """Devuelve {product_id: ProductSummary} de todos los productos dentro del alcance."""
     query, _available = _scoped_query(scope)
     return {product.product_id: to_summary(product, int(avail)) for product, avail in db.execute(query).all()}
-
-
-# Resúmenes de una lista de IDs, en el mismo orden (los que no existen se omiten).
-def summaries_by_ids(db: Session, product_ids: Sequence[str]) -> list[ProductSummary]:
-    """Devuelve ProductSummary de los IDs pedidos respetando el orden recibido."""
-    if not product_ids:
-        return []
-    query, _available = _scoped_query(CatalogScope(include_inactive=True))
-    rows = db.execute(query.where(Product.product_id.in_(product_ids))).all()
-    by_id = {product.product_id: to_summary(product, int(avail)) for product, avail in rows}
-    return [by_id[pid] for pid in product_ids if pid in by_id]
 
 
 # Ficha completa de un producto (GET /api/products/{id}); los inactivos también se devuelven.

@@ -111,7 +111,12 @@ def _semantic_order(
     except (EmbeddingError, VectorStoreError) as error:
         logger.warning("Búsqueda semántica no disponible (%s): búsqueda por palabras.", type(error).__name__)
         return None, False
-    return [hit.product_id for hit in hits if hit.product_id in set(candidate_ids)], True
+    allowed = set(candidate_ids)
+    ordered = [hit.product_id for hit in hits if hit.product_id in allowed]
+    if not ordered:  # hay candidatos pero el índice no tiene ninguno: está desactualizado
+        logger.warning("El índice RAG no tiene los candidatos de la búsqueda: búsqueda por palabras.")
+        return None, False
+    return ordered, True
 
 
 # Orden de respaldo: cantidad de palabras de la consulta presentes en el producto, después rating.

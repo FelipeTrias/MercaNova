@@ -75,6 +75,8 @@ def test_search_products_sin_resultados_avisa_al_modelo(db: Session, registry: T
     [
         ({}, "INVALID_ARGUMENTS"),
         ({"query": "headphones", "max_price": -5}, "INVALID_ARGUMENTS"),
+        ({"query": "headphones", "max_price": 1e40}, "INVALID_ARGUMENTS"),
+        ({"query": "headphones", "min_price": float("inf")}, "INVALID_ARGUMENTS"),
         ({"query": "headphones", "color": "red"}, "INVALID_ARGUMENTS"),
         ({"query": "headphones", "category": "Auriculares"}, "DOMAIN_ERROR"),
     ],

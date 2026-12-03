@@ -1,5 +1,7 @@
 """Tests del RAG: document_builder, vector_store, ingest e índice al arrancar (sin Ollama)."""
 
+from dataclasses import replace
+
 import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
@@ -8,9 +10,9 @@ from app.db.models import Product
 from app.rag.document_builder import build_catalog_documents
 from app.rag.embeddings import EmbeddingError, OllamaEmbedder
 from app.rag.ingest import ensure_index, index_with_retries, ingest_catalog
-from app.rag.vector_store import VectorStoreError
+from app.rag.vector_store import ProductVectorStore, VectorStoreError
 from tests.catalog_data import seed_small_catalog
-from tests.rag_fakes import BrokenEmbedder, KeywordEmbedder, memory_index
+from tests.rag_fakes import BrokenEmbedder, BrokenStore, KeywordEmbedder, memory_index
 
 
 @pytest.fixture
@@ -110,3 +112,39 @@ def test_ollama_embedder_sin_servidor_lanza_embedding_error() -> None:
     with pytest.raises(EmbeddingError, match="Ollama"):
         embedder.embed(["hola"])
     assert embedder.embed([]) == []
+
+
+def test_ensure_index_reindexa_si_faltan_ids_aunque_la_cantidad_alcance(db: Session) -> None:
+    index = memory_index()
+    ingest_catalog(db, index)
+    index.store.delete(["MN-MON-0001"])
+    stale = build_catalog_documents(db)[0]
+    index.store.upsert([replace(stale, product_id="MN-OLD-0001")], [[0.0] * 10 + [0.1]])  # misma cantidad, otro id
+
+    result = ensure_index(db, index)
+
+    assert result.status == "indexed"
+    assert "MN-MON-0001" in index.store.ids()
+
+
+def test_ensure_index_con_chroma_roto_no_lanza(db: Session) -> None:
+    result = ensure_index(db, memory_index(store=BrokenStore()))
+
+    assert result.status == "unavailable"
+
+
+def test_vector_store_convierte_errores_de_chroma(db: Session) -> None:
+    store = ProductVectorStore(_ExplodingCollection())  # type: ignore[arg-type]
+
+    with pytest.raises(VectorStoreError, match="Chroma"):
+        store.count()
+    with pytest.raises(VectorStoreError, match="Chroma"):
+        store.query([0.1], 1, ["MN-MON-0001"])
+
+
+class _ExplodingCollection:
+    def __getattr__(self, name: str):  # type: ignore[no-untyped-def]
+        def fail(*_args: object, **_kwargs: object) -> None:
+            raise RuntimeError("disco bloqueado")
+
+        return fail

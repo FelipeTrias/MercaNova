@@ -33,6 +33,14 @@ def test_get_products_valida_query_params(api: TestClient) -> None:
     assert response.json()["code"] == "VALIDATION_ERROR"
 
 
+@pytest.mark.parametrize("params", [{"min_price": "inf"}, {"max_price": "1e40"}])
+def test_get_products_precio_fuera_de_rango_es_400_y_no_500(api: TestClient, params: dict[str, str]) -> None:
+    response = api.get("/api/products", params=params)
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "DOMAIN_ERROR"
+
+
 def test_get_products_rango_invertido_es_400(api: TestClient) -> None:
     response = api.get("/api/products", params={"min_price": 300, "max_price": 100})
 

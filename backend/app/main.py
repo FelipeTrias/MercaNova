@@ -30,7 +30,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     with Session(engine) as session:
         result = run_seed(session, get_settings().dataset_path)
     logger.info("Seed al arrancar: %s", result.status)
-    start_background_indexing(engine)  # índice RAG si está vacío, sin demorar el arranque (D-25)
+    start_background_indexing(engine)  # índice RAG si está vacío, sin demorar el arranque (D-26)
     yield
 
 
