@@ -24,7 +24,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy.orm import Session
 
-from app.assistant import prompts
+from app.assistant import guardrails, prompts
 from app.assistant.context import build_state_summary, compact_tool_result
 from app.assistant.language import language_mismatch
 from app.assistant.llm_client import LLMClient, LLMError, LLMMessage, LLMResponse
@@ -144,6 +144,8 @@ class _TurnState:
     seen_products: dict[str, str] = field(default_factory=dict)  # product_id -> name, vistos en tools este turno
     last_candidate: str = ""  # última respuesta final cruda (para pedir su corrección)
     context_product_ids: set[str] = field(default_factory=set)  # productos del resumen de estado (turno anterior)
+    seen_numbers: set[float] = field(default_factory=set)  # números que devolvieron las tools (guardrail de precios)
+    injection: bool = False  # el guardrail de entrada detectó un intento de cambiar las reglas
 
 
 class ShoppingAgent:
@@ -167,7 +169,8 @@ class ShoppingAgent:
     # Ejecuta un turno completo del chat y persiste el historial.
     def run_turn(self, db: Session, session_id: str, user_message: str, on_event: EventSink | None = None) -> AgentResult:
         """Devuelve la respuesta del turno; nunca lanza por fallas del LLM o de las tools."""
-        text = user_message.strip()
+        checked = guardrails.check_input(user_message)
+        text = checked.text
         if not text:
             raise ValueError("El mensaje del usuario no puede estar vacío.")
         now = self._clock()
@@ -176,7 +179,10 @@ class ShoppingAgent:
             session_ref=hashlib.sha256(session_id.encode()).hexdigest()[:10],
             started=now,
             deadline=now + self.config.turn_timeout_seconds,
+            injection=checked.injection,
         )
+        if checked.injection:
+            log_event(logger, "guardrail_input", level=logging.WARNING, run_id=state.run_id, injection=True)
         emit = self._emitter(on_event, state)
         messages = self._build_context(db, session_id, text, state)
         chat_history.save_user_message(db, session_id, text)
@@ -185,6 +191,7 @@ class ShoppingAgent:
         try:
             candidate = self._tool_loop(db, session_id, messages, state, emit)
             reply = self._finalize(messages, candidate, text, state, emit)
+            reply = self._guard_output(db, messages, reply, text, state, emit)
             result = self._result(state, "final", reply=reply)
         except _StopTurn as stop:
             log_event(logger, "turn_stopped", level=logging.WARNING, run_id=state.run_id, reason=stop.reason, detail=stop.detail)
@@ -233,6 +240,8 @@ class ShoppingAgent:
         for past in chat_history.recent_messages(db, session_id, self.config.history_turns):
             messages.append(LLMMessage(role="user" if past.role == "user" else "assistant", content=past.content))
         messages.append(LLMMessage(role="user", content=text))
+        if state.injection:
+            messages.append(LLMMessage(role="system", content=guardrails.INJECTION_NOTE))
         return messages
 
     # ---------- Loop de tools ----------
@@ -296,7 +305,9 @@ class ShoppingAgent:
     # Guarda id y nombre de los productos que devolvió una tool (para validar la respuesta final).
     def _remember_products(self, data: Any, state: _TurnState) -> None:
         """Recorre el resultado buscando dicts con product_id y name."""
-        if isinstance(data, dict):
+        if isinstance(data, (int, float)) and not isinstance(data, bool):
+            state.seen_numbers.add(float(data))
+        elif isinstance(data, dict):
             if isinstance(data.get("product_id"), str) and isinstance(data.get("name"), str):
                 state.seen_products[data["product_id"]] = data["name"]
             for value in data.values():
@@ -330,6 +341,28 @@ class ShoppingAgent:
         if problem is not None:  # solo puede quedar el problema de idioma: se entrega igual y queda logueado
             log_event(logger, "final_language_mismatch", level=logging.WARNING, run_id=state.run_id)
         return reply
+
+    # Guardrail de salida (PR C): IDs contra la base y montos contra los datos del turno. Una corrección como máximo;
+    # si sigue mal (o no quedan pasos), se quitan los datos sin respaldo en vez de mostrarlos (CL-18).
+    def _guard_output(
+        self, db: Session, messages: list[LLMMessage], reply: AssistantReply, user_text: str, state: _TurnState, emit: Callable[..., None]
+    ) -> AssistantReply:
+        allowed = state.seen_numbers | guardrails.numbers_in(user_text)
+        check = guardrails.check_output(db, reply, allowed)
+        if check.problem is None:
+            return reply
+        log_event(logger, "guardrail_output", level=logging.WARNING, run_id=state.run_id, problem=check.problem, attempt=1)
+        try:
+            repaired, problem = self._final_call(messages, reply.model_dump_json(), check.problem, user_text, state, emit)
+        except _StopTurn:
+            repaired, problem = None, "sin pasos para corregir"
+        if repaired is not None and (problem is None or problem == prompts.LANGUAGE_PROBLEM):
+            reply = repaired
+            check = guardrails.check_output(db, reply, allowed)
+            if check.problem is None:
+                return reply
+        log_event(logger, "guardrail_sanitized", level=logging.WARNING, run_id=state.run_id, problem=check.problem)
+        return guardrails.sanitize(reply, check)
 
     # Pide la respuesta final en JSON (structured output, sin tools); si hay un problema previo, pide corregirlo.
     def _final_call(

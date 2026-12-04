@@ -5,6 +5,7 @@ elige qué productos, nunca escribe los valores. Así precio y stock de la tabla
 """
 
 from collections.abc import Callable
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -71,3 +72,38 @@ def build_comparison(db: Session, product_ids: list[str]) -> ComparisonOut | Non
     if len(products) < MIN_COMPARED:
         return None
     return ComparisonOut(product_ids=[p.product_id for p in products], rows=[*_fixed_rows(products), *_spec_rows(products)])
+
+
+MAX_RELATED = 5
+
+
+def related_products(db: Session, product_id: str, relation_type: str | None = None, limit: int = MAX_RELATED) -> list[dict[str, Any]]:
+    """Relacionados (hoja Relations) con precio y stock actuales, de mayor a menor fuerza.
+
+    Lanza ProductNotFoundError si el producto no existe. Los inactivos quedan afuera: no se pueden comprar.
+    """
+    relations = sorted(get_product_detail(db, product_id).related, key=lambda rel: rel.strength, reverse=True)
+    related: list[dict[str, Any]] = []
+    for relation in relations:
+        if relation_type is not None and relation.relation_type != relation_type:
+            continue
+        try:
+            product = get_product_detail(db, relation.product_id)
+        except ProductNotFoundError:
+            continue
+        if not product.active:
+            continue
+        related.append(
+            {
+                "product_id": product.product_id,
+                "name": product.name,
+                "brand": product.brand,
+                "relation_type": relation.relation_type,
+                "current_price": product.current_price,
+                "available": product.available,
+                "stock_status": product.stock_status,
+            }
+        )
+        if len(related) >= limit:
+            break
+    return related

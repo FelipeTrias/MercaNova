@@ -22,6 +22,13 @@ SESSION = "session-agent-01"
 NEED = "Necesito auriculares cómodos para videollamadas, hasta USD 200. ¿Qué me recomendás?"
 
 
+@pytest.fixture(autouse=True)
+def _catalog(db_session: Session) -> None:
+    """Los productos que devuelven las tools falsas existen en la base (el guardrail de salida lo verifica, PR C)."""
+    make_product(db_session, "MN-HEA-0003", name="Aether Calm ANC", price=179.9)
+    make_product(db_session, "MN-HEA-0011", name="NovaTech Voice Pro", price=129.5)
+
+
 # ---------- Tools falsas ----------
 
 
@@ -384,7 +391,6 @@ def test_ids_inventados_con_formato_valido_no_llegan_al_usuario(db_session: Sess
 
 
 def test_ids_del_turno_anterior_son_validos_sin_volver_a_buscar(db_session: Session) -> None:
-    make_product(db_session, "MN-HEA-0003", name="Aether Calm ANC")
     db_session.commit()
     agent, _ = _agent(
         [
@@ -405,7 +411,6 @@ def test_ids_del_turno_anterior_son_validos_sin_volver_a_buscar(db_session: Sess
 
 
 def test_el_segundo_turno_lleva_historial_y_resumen_de_productos(db_session: Session) -> None:
-    make_product(db_session, "MN-HEA-0003", name="Aether Calm ANC")
     db_session.commit()
     agent, llm = _agent([FakeLLM.tool_call("search_products", {"query": "headphones"}), FakeLLM.final(RECOMMEND), FakeLLM.final(_reply(message="Listo."))])
     agent.run_turn(db_session, SESSION, NEED)
