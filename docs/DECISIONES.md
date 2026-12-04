@@ -439,3 +439,78 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   o importar después a una herramienta de trazas. La comparación formal con MLflow y Langfuse se documenta en el PR F.
 - **Trade-offs:** no hay interfaz gráfica para navegar las trazas; para el volumen del prototipo alcanza con
   `docker compose logs backend | grep run_...`.
+
+## D-25 · El texto que se embebe no incluye `not_recommended_for`; ese campo va al modelo en el resultado de la tool
+
+- **Fecha:** 2026-12-03 · **Estado:** Vigente · **Relacionado:** RF-02, RF-04, D-06, D-17, `app/rag/document_builder.py`, `app/assistant/tools/catalog_tools.py`
+- **Problema:** cada producto del dataset tiene `recommended_for` y `not_recommended_for`. Un embedding no entiende la
+  negación: si el documento dice "Not recommended for: gaming", la consulta "auriculares para gaming" queda *cerca* de
+  ese producto y la búsqueda lo trae entre los primeros, justo al revés de lo que dice el catálogo.
+- **Alternativas:** (a) embeber todos los campos, incluido `not_recommended_for`, y confiar en que el modelo lo
+  descarte; (b) dejarlo fuera del texto embebido y devolvérselo al modelo en el resultado de `search_products` y
+  `get_product_details`; (c) usarlo como filtro duro en código (excluir productos cuyo `not_recommended_for` coincida
+  con palabras de la consulta).
+- **Decisión:** (b). El documento lleva nombre, marca, categoría, descripciones, `recommended_for`, features, tags y
+  specs (nunca precio ni stock, D-06). `not_recommended_for` no se embebe, pero sí está en los campos que ve el modelo,
+  para que pueda advertir ("este no es para gaming") o descartar el producto.
+- **Justificación:** el ranking semántico solo recibe señales positivas, que es lo que un embedding sabe comparar; la
+  información negativa no se pierde, la interpreta el LLM, que sí entiende negaciones. (c) se descartó porque comparar
+  palabras sueltas da falsos positivos ("no para uso profesional" excluiría productos al buscar "profesional").
+- **Trade-offs:** un producto no recomendado para el uso pedido todavía puede aparecer entre los 5 si el resto del texto
+  se parece mucho; depende del modelo advertirlo. Se cubre con el caso `search-use-not-recommended` del golden dataset.
+  Si los evals muestran que el modelo lo ignora, revisar un filtro en código con la lista exacta de usos.
+
+## D-26 · El índice RAG se arma en el seed y, si falta, en segundo plano al arrancar el backend, con fallback a texto
+
+- **Fecha:** 2026-12-03 · **Estado:** Vigente · **Relacionado:** RF-02, RNF-01, RNF-04, D-05, D-09, D-17, `app/rag/ingest.py`, `app/main.py`, `app/services/search.py`
+- **Problema:** el índice necesita embeddings de `bge-m3`, que sirve Ollama. En un clone limpio con
+  `docker compose up`, el backend arranca mientras `ollama-init` todavía descarga los modelos (D-09): si el arranque
+  esperara al índice, la API tardaría minutos en levantar o fallaría el healthcheck; si no hubiera índice, la búsqueda
+  del asistente no funcionaría.
+- **Alternativas:** (a) indexar de forma bloqueante en el `lifespan` del backend; (b) indexar solo con un comando
+  manual; (c) indexar en el seed (`python -m app.seed`) y, al arrancar, en un hilo aparte que reintenta cada 15 s
+  (hasta 40 intentos, ~10 min) solo si al índice le faltan productos; mientras no esté, la búsqueda ordena por
+  coincidencia de palabras + rating.
+- **Decisión:** (c). `ensure_index` es idempotente (no hace nada si el índice ya tiene todos los productos) y nunca
+  lanza por Ollama caído. `search_products` devuelve `semantic: false` cuando usó el orden por palabras, y lo loguea.
+- **Justificación:** la API y el catálogo quedan disponibles enseguida (el healthcheck no depende de Ollama), el índice
+  se completa solo cuando el modelo de embeddings está listo y nadie tiene que acordarse de correr un comando. El
+  fallback hace que la búsqueda degrade en calidad en vez de fallar (RNF-04).
+- **Trade-offs:** durante los primeros minutos de un clone limpio la búsqueda es peor (por palabras, sin semántica), y
+  como el catálogo está en inglés una consulta en español encuentra menos. Un hilo en segundo plano es un poco más
+  difícil de testear (se testea `index_with_retries` con `sleep` falso). Si cambia el texto de los documentos, el
+  índice no se reconstruye solo: hay que correr `python -m app.seed --reset` o borrar `var/chroma`.
+
+## D-27 · Confirmación de compra: el token se reclama con un UPDATE condicional y se compara contra la foto del preview
+
+- **Fecha:** 2026-12-04 · **Estado:** Vigente · **Relacionado:** RF-11, RF-12, RF-15, CL-07 a CL-10, D-13, `backend/app/services/checkout.py`, `backend/app/services/orders.py`
+- **Problema:** `POST /api/orders` tiene que crear la orden exactamente con lo que el usuario vio en el modal, una sola vez
+  aunque haga doble clic, y sin dejar nada a medias si falla.
+- **Alternativas:** (a) confiar en el preview y crear la orden con sus líneas sin revalidar; (b) revalidar contra el
+  carrito y el precio actuales, y detectar el doble clic buscando si ya hay una orden con ese token; (c) como (b), pero
+  el request "reclama" el token con `UPDATE checkout_previews SET used_at = :now WHERE token = :t AND used_at IS NULL`
+  como primera escritura de la transacción.
+- **Decisión:** (c). El preview guarda la foto `[{product_id, name, quantity, unit_price_cents}]`; al confirmar se
+  recalculan las líneas del carrito con precio y stock actuales y, si no son idénticas a la foto, se responde 409
+  `PREVIEW_OUTDATED` con un preview nuevo (si ya no alcanza el stock, 409 `INSUFFICIENT_STOCK`). Si son iguales, en una
+  transacción: se reclama el token (si otro request ya lo reclamó, rollback y se devuelve su orden con 200), se descuenta
+  el stock (D-13), se inserta la orden `MN-ORD-` + siguiente id y se vacía el carrito. Cualquier excepción hace rollback.
+  Un token ya usado devuelve su orden aunque haya vencido; uno vencido sin usar da 410.
+- **Justificación:** (a) permite comprar a un precio viejo o sin stock; en (b) dos requests simultáneos pasan los dos el
+  chequeo antes de que el otro escriba y descuentan dos veces. El UPDATE condicional hace que solo uno pueda seguir, igual
+  que el descuento de stock. Comparar la foto completa (no solo el total) detecta también cambios de cantidad en otra pestaña.
+- **Trade-offs:** el número de orden `max(id) + 1` depende de que SQLite serialice las escrituras (la columna es `UNIQUE`,
+  un choque da error y rollback, nunca una orden duplicada). Un `PREVIEW_OUTDATED` deja un preview viejo sin usar en la
+  tabla (no se limpian; volumen despreciable para el prototipo).
+
+## D-28 · Pedir más unidades que el stock se rechaza con 409; no se ajusta al máximo disponible
+
+- **Fecha:** 2026-12-04 · **Estado:** Vigente · **Relacionado:** RF-09, RF-10, CL-03, CL-04, `backend/app/services/cart.py`, tool `add_to_cart`
+- **Problema:** qué hacer cuando el usuario (o el asistente) pide agregar más de lo disponible o más de 20 por línea.
+- **Alternativas:** (a) agregar lo que haya y avisar; (b) rechazar sin cambiar el carrito, con el disponible en `data`.
+- **Decisión:** (b). `add_item` suma la cantidad pedida a la que ya había y valida el total de la línea: más que el
+  disponible → 409 `INSUFFICIENT_STOCK` (`data.available`); más de 20 → 400 `QUANTITY_LIMIT`; inactivo → 409
+  `PRODUCT_INACTIVE`. La misma regla corre para la UI y para la tool `add_to_cart`.
+- **Justificación:** el carrito nunca cambia sin que el usuario lo sepa; en el chat el error vuelve al modelo como tool
+  result con el disponible real y lo explica (D-19), en vez de decir "agregué 5" cuando agregó 2.
+- **Trade-offs:** el usuario tiene que reintentar con otra cantidad (la UI puede ofrecer el máximo con `data.available`).

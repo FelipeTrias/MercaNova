@@ -1,4 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom'
+import { useCart } from '../cart/CartContext'
+import { ChatPanel } from '../chat/ChatPanel'
 import { HealthBadge } from './HealthBadge'
 
 const links = [
@@ -9,6 +11,8 @@ const links = [
 
 // Estructura común de todas las pantallas: encabezado con navegación, contenido y lugar fijo para el chat.
 export function Layout() {
+  const { cart } = useCart()
+  const cartCount = cart?.total_items ?? 0
   return (
     <div className="flex min-h-screen flex-col">
       <header className="border-b border-slate-200 bg-white">
@@ -28,6 +32,11 @@ export function Layout() {
                 }
               >
                 {link.label}
+                {link.to === '/carrito' && cartCount > 0 && (
+                  <span aria-label={`${cartCount} productos`} className="ml-1.5 rounded-full bg-indigo-600 px-1.5 py-0.5 text-xs font-semibold text-white tabular-nums">
+                    {cartCount}
+                  </span>
+                )}
               </NavLink>
             ))}
           </nav>
@@ -35,15 +44,13 @@ export function Layout() {
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-6xl flex-1 gap-6 px-4 py-6">
+      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 lg:flex-row">
         <main className="min-w-0 flex-1">
           <Outlet />
         </main>
-        {/* Recorrido Asistir: acá va el panel de chat, siempre visible. */}
-        <aside id="chat-panel" aria-label="Asistente" className="hidden w-80 shrink-0 lg:block">
-          <div className="rounded-lg border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-500">
-            El asistente de compras llega con el recorrido Asistir.
-          </div>
+        {/* Recorrido Asistir: el panel de chat, siempre visible (debajo del contenido en pantallas chicas). */}
+        <aside id="chat-panel" aria-label="Asistente" className="w-full shrink-0 lg:w-96">
+          <ChatPanel />
         </aside>
       </div>
     </div>

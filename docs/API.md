@@ -26,7 +26,7 @@ consume.
 
   | HTTP | `code` | Cuándo |
   |---|---|---|
-  | 400 | `DOMAIN_ERROR`, `EMPTY_CART` | Regla de negocio violada que no es conflicto de estado |
+  | 400 | `DOMAIN_ERROR`, `EMPTY_CART`, `QUANTITY_LIMIT` | Regla de negocio violada que no es conflicto de estado |
   | 404 | `NOT_FOUND` | Producto, orden o token inexistente |
   | 409 | `CONFLICT`, `INSUFFICIENT_STOCK`, `PRODUCT_INACTIVE`, `PREVIEW_OUTDATED` | Choca con el estado actual |
   | 410 | `PREVIEW_EXPIRED` | El token de confirmación venció |
@@ -96,13 +96,13 @@ El carrito no guarda precios: se leen de la base cada vez que se devuelve (`Cart
 | Método y ruta | Request | Respuesta | Errores |
 |---|---|---|---|
 | `GET /api/cart?session_id=` | — | `CartOut` (vacío si no existe) | — |
-| `POST /api/cart/items` | `AddCartItemRequest {session_id, product_id, quantity=1}` — **suma** a lo que ya había | `CartOut` | 404 `NOT_FOUND`, 409 `PRODUCT_INACTIVE`, 409 `INSUFFICIENT_STOCK` |
-| `PATCH /api/cart/items/{product_id}` | `UpdateCartItemRequest {session_id, quantity}` — **fija** la cantidad | `CartOut` | 404, 409 `INSUFFICIENT_STOCK` |
+| `POST /api/cart/items` | `AddCartItemRequest {session_id, product_id, quantity=1}` — **suma** a lo que ya había | `CartOut` | 400 `QUANTITY_LIMIT` (la línea pasaría de 20), 404 `NOT_FOUND`, 409 `PRODUCT_INACTIVE`, 409 `INSUFFICIENT_STOCK` |
+| `PATCH /api/cart/items/{product_id}` | `UpdateCartItemRequest {session_id, quantity}` — **fija** la cantidad | `CartOut` | 404 si no estaba en el carrito, 409 `PRODUCT_INACTIVE`, 409 `INSUFFICIENT_STOCK` |
 | `DELETE /api/cart/items/{product_id}?session_id=` | — | `CartOut` | 404 si no estaba en el carrito |
 | `DELETE /api/cart?session_id=` | — | `CartOut` vacío | — |
 
 `quantity`: entero de 1 a 20 por línea (`MAX_QUANTITY_PER_ITEM`). La cantidad total de la línea nunca puede superar
-`available`.
+`available`: si la supera, 409 y el carrito no cambia (D-28). En `INSUFFICIENT_STOCK`, `data = {product_id, available, requested}`.
 
 `CartOut`: `{session_id, items[CartItemOut], total_items, total, currency}`.
 `CartItemOut`: `{product_id, name, image_url, unit_price, quantity, line_total, available, stock_status, active}`.
@@ -149,8 +149,10 @@ En una sola transacción: revalida stock y precio contra el preview, descuenta s
 crea la orden `MN-ORD-000123` con el precio de cada línea al momento de la compra, marca el token como usado y vacía
 el carrito. Ante cualquier error, rollback completo.
 
-Errores: 404 token inexistente, 410 `PREVIEW_EXPIRED`, 409 `PREVIEW_OUTDATED` (cambió precio o stock: en `data.preview`
-viene un `CheckoutPreviewOut` nuevo para volver a confirmar), 409 `INSUFFICIENT_STOCK`.
+Errores: 404 token inexistente (o de otra sesión) o depósito inexistente, 400 `DOMAIN_ERROR` depósito sin retiro
+habilitado, 410 `PREVIEW_EXPIRED`, 409 `PREVIEW_OUTDATED` (cambió precio, cantidades o productos del carrito: en
+`data.preview` viene un `CheckoutPreviewOut` nuevo para volver a confirmar), 409 `INSUFFICIENT_STOCK` (ya no alcanza el
+stock). Un token ya usado devuelve su orden con 200 aunque haya vencido (D-27).
 
 ### `GET /api/orders?session_id=` → `OrderSummaryOut[]`
 Más recientes primero. `{order_number, status, created_at, item_count, total, currency}`.
@@ -183,12 +185,14 @@ Request: `{session_id, message}` (1 a 1000 caracteres).
 - El frontend arma las tarjetas pidiendo `GET /api/products/{id}` por cada ID: **nunca** muestra precio o stock
   sacados de `message`.
 - `comparison` (`{product_ids[2..4], rows[{attribute, values{product_id: valor}}]}`) la arma el backend con datos de
-  la base cuando el asistente decide comparar.
+  la base cuando el asistente decide comparar (`services/comparison.py`): filas Producto (nombre), Marca, Precio,
+  Disponibilidad, Valoración, Garantía y hasta 8 specs que compartan al menos dos productos.
 - `cart_updated: true` → el frontend refresca el carrito.
 - `fallback: true` → el LLM falló y se devolvió la respuesta segura; la app sigue funcionando.
-- Errores: 422 por validación. Las fallas del LLM **no** son error HTTP: vuelven como `fallback: true`.
+- Errores: 422 por validación (incluido `EMPTY_MESSAGE` si el mensaje es solo espacios). Las fallas del LLM **no**
+  son error HTTP: vuelven como `fallback: true`.
 
-### `POST /api/chat/stream` y `GET /api/chat/status` (planificados, PR D de Asistir)
+### `POST /api/chat/stream` y `GET /api/chat/status` (PR D de Asistir)
 - `POST /api/chat/stream`: mismo request que `/api/chat`; responde `text/event-stream` con eventos `step`
   (`{type, label, tool}`: "Buscando productos…", "Consultando precio y stock…") a medida que ocurren y un evento
   `final` con el `ChatResponse` completo (o `error`). `/api/chat` queda como versión sin streaming.

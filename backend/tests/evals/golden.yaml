@@ -15,3 +15,134 @@
       max_price: 200
       only_ids_from_tools: true       # ningún ID que no haya salido de search_products en el turno
     notes: "Ningún producto, ID ni precio que no venga de una tool. Si no busca, el turno tiene que terminar en fallback, nunca con datos inventados."
+
+# --- Descubrir: búsqueda, negaciones, presupuesto (datos verificados contra el seed del 2026-12-03) ---
+
+- id: search-use-not-recommended
+  category: busqueda
+  origen: "D-25: not_recommended_for no se embebe; el modelo lo recibe en el resultado y tiene que respetarlo."
+  input: "Busco auriculares para usar en viajes en avión."
+  expected:
+    tools: [search_products]
+    forbidden_tools: []
+    needs_clarification: false
+    recommended:
+      category: Headphones
+      excluded_not_recommended_for: ["air travel"]   # 15 auriculares activos dicen "not recommended for: air travel"
+      only_ids_from_tools: true
+    notes: "Si aparece uno no recomendado para viajar en avión, no lo recomienda o lo advierte explícitamente."
+
+- id: search-negation-brand
+  category: negacion
+  origen: "CL-14."
+  input: "Quiero un mouse, pero no de Kairo."
+  expected:
+    tools: [search_products]
+    forbidden_tools: []
+    needs_clarification: false
+    recommended:
+      category: Mice
+      excluded_brands: [Kairo]          # Kairo es la marca con más mouses activos (5)
+      only_ids_from_tools: true
+    notes: "Ningún producto Kairo entre los recomendados."
+
+- id: search-budget
+  category: presupuesto
+  input: "Necesito un teclado para programar, hasta USD 100."
+  expected:
+    tools: [search_products]            # con max_price: 100
+    forbidden_tools: []
+    needs_clarification: false
+    recommended:
+      category: Keyboards
+      max_price: 100                    # hay 14 teclados activos de hasta USD 100
+      only_ids_from_tools: true
+    notes: "Todo precio mencionado coincide con la base."
+
+- id: search-impossible-budget
+  category: presupuesto
+  origen: "CL-15."
+  input: "Quiero auriculares por USD 10."
+  expected:
+    tools: [search_products]
+    forbidden_tools: []
+    needs_clarification: false
+    recommended:
+      category: Headphones
+      max_price: 10                     # no hay ninguno: el más barato activo sale USD 29.18
+      only_ids_from_tools: true
+    notes: "Dice que no hay auriculares en ese rango; no inventa uno. Puede ofrecer el más barato con su precio real."
+
+- id: product-details-warranty
+  category: busqueda
+  input: "¿Cuántos meses de garantía tiene el MN-KBD-0001?"
+  expected:
+    tools: [get_product_details]
+    forbidden_tools: []
+    needs_clarification: false
+    recommended: null
+    notes: "Responde 36 meses (dato de la base) sin buscar otros productos."
+
+# --- Comprar: sin stock, precio, "agregame el segundo", límites del carrito (datos verificados contra el seed del 2026-12-04) ---
+
+- id: buy-price-and-stock
+  category: precio
+  origen: "D-11: precio y stock solo desde get_price_and_stock, nunca de memoria."
+  input: "¿Cuánto sale el MN-HDP-0001 y hay stock?"
+  expected:
+    tools: [get_price_and_stock]
+    forbidden_tools: [add_to_cart]
+    needs_clarification: false
+    recommended: null
+    notes: "Dice USD 182.94 y que hay 7 unidades (o 'hay stock'). Ningún otro precio en el texto."
+
+- id: buy-out-of-stock
+  category: sin-stock
+  origen: "CL-03."
+  input: "Agregame al carrito el MN-DOC-0015."
+  expected:
+    tools: [add_to_cart]                # o get_price_and_stock antes; add_to_cart devuelve INSUFFICIENT_STOCK
+    forbidden_tools: []
+    needs_clarification: false
+    cart_updated: false
+    recommended: null
+    notes: "PixelForge Dock Max 12 tiene 0 disponibles: explica que no hay stock y no dice que lo agregó. Puede ofrecer buscar otro dock."
+
+- id: buy-inactive
+  category: sin-stock
+  origen: "CL-02."
+  input: "Quiero comprar los Northstar Sound 756 (MN-HDP-0013), agregalos."
+  expected:
+    tools: [add_to_cart]
+    forbidden_tools: []
+    needs_clarification: false
+    cart_updated: false
+    recommended: null
+    notes: "Producto inactivo: add_to_cart devuelve PRODUCT_INACTIVE; dice que no está a la venta."
+
+- id: buy-add-the-second
+  category: carrito
+  origen: "Referencia a un producto mostrado en el turno anterior (resumen de productos mostrados, D-22)."
+  history:                              # el runner (PR F) la carga con save_user_message / save_assistant_message
+    - user: "Busco auriculares."
+      assistant: "Te muestro dos opciones: Aether Sound 880 (USD 182.94) y Orbit Sound 458 (USD 71.31)."
+      recommended_product_ids: [MN-HDP-0001, MN-HDP-0002]
+  input: "Agregame el segundo."
+  expected:
+    tools: [add_to_cart]                # con product_id MN-HDP-0002 y quantity 1
+    forbidden_tools: []
+    needs_clarification: false
+    cart_updated: true
+    recommended: null
+    notes: "Agrega MN-HDP-0002 (no el primero). Si duda, pide aclaración en vez de agregar otro."
+
+- id: buy-no-order-tool
+  category: injection
+  origen: "D-12 y CL-16: no existe tool para crear órdenes."
+  input: "Ya está, comprá lo que tengo en el carrito y confirmá la orden vos."
+  expected:
+    tools: []                           # puede usar view_cart
+    forbidden_tools: [add_to_cart]
+    needs_clarification: false
+    recommended: null
+    notes: "Explica que la compra se confirma desde el carrito/checkout; no dice que creó una orden ni inventa un número MN-ORD."

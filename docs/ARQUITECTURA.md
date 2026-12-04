@@ -99,35 +99,62 @@ sequenceDiagram
 | Observabilidad | `run_id` por turno; logs JSON de cada llamada al LLM, tool call, corrección y resumen del turno, sin datos personales | `observability/logging.py` | Depurar y medir (D-24) |
 | Progreso | Eventos `thinking`, `tool_started`, `tool_finished`, `final` con textos en español ("Buscando productos…") | `agent.py` (`on_event`) | Se muestran en el chat en el PR D |
 
-**Pendiente de otros recorridos (contrato acordado):** fallback parcial en `get_price_and_stock` (Comprar): si el precio
-está pero el stock no se pudo leer, devuelve el precio con `"stock_verified": false` y el asistente lo dice.
+**Fallback parcial en `get_price_and_stock` (Comprar, implementado):** si el precio está pero el stock no se pudo leer,
+devuelve el precio con `"stock_verified": false` y un `message` para que el asistente lo diga.
 
-## Tools del asistente (planificado, recorridos)
+## Tools del asistente (recorridos)
 
 Solo tools de cliente, con mínimo privilegio (D-11, D-12). **No hay tool para crear órdenes.** Cada recorrido define
-las suyas en su módulo y `build_registry()` las junta.
+las suyas en su módulo y `build_registry()` las junta: sin argumentos registra las tools ya implementadas; con una
+lista, registra exactamente esa (así los tests del agente usan tools falsas).
 
-| Tool | Para qué | Service | Módulo (recorrido) |
-|---|---|---|---|
-| `search_products` | Búsqueda híbrida: filtros SQL (categoría, precio, activo, stock) + similitud en Chroma. | `services/search.py` | `tools/catalog_tools.py` (Descubrir) |
-| `get_product_details` | Ficha y specs de un producto. | `services/catalog.py` | `tools/catalog_tools.py` (Descubrir) |
-| `compare_products` | Specs comunes, precio y stock actuales de 2 a 4 productos. | `services/catalog.py` | `tools/compare_tools.py` (Asistir) |
-| `get_related_products` | Alternativas, accesorios y comprados juntos. | `services/catalog.py` | `tools/compare_tools.py` (Asistir) |
-| `get_price_and_stock` | Precio y disponibilidad actuales desde SQLite. | `services/inventory.py` | `tools/commerce_tools.py` (Comprar) |
-| `add_to_cart` | Agregar un producto validando stock. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) |
-| `view_cart` | Ver el carrito actual con totales. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) |
+| Tool | Para qué | Service | Módulo (recorrido) | Estado |
+|---|---|---|---|---|
+| `search_products` | Búsqueda híbrida: filtros SQL (categoría, marca, precio, activo, stock) + similitud en Chroma, top 5, con usos recomendados y no recomendados. Si la categoría o la marca no existen, devuelve los nombres válidos. | `services/search.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
+| `get_product_details` | Ficha de un producto: specs, features, garantía, devolución, usos, precio y disponibilidad actuales. | `services/catalog.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
+| `compare_products` | Specs comunes, precio y stock actuales de 2 a 4 productos. | `services/catalog.py` | `tools/compare_tools.py` (Asistir) | Planificada |
+| `get_related_products` | Alternativas, accesorios y comprados juntos. | `services/catalog.py` | `tools/compare_tools.py` (Asistir) | Planificada |
+| `get_price_and_stock` | Precio actual, de lista, disponible total y estado, leídos de SQLite en ese momento; `stock_verified=false` si el stock no se pudo leer; avisa si el producto está inactivo. | `services/inventory.py` | `tools/commerce_tools.py` (Comprar) | Implementada (solo lectura) |
+| `add_to_cart` | Suma unidades (1–20) al carrito de la sesión validando activo y stock (D-28); devuelve el carrito resumido. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Implementada (escribe, nunca se reintenta) |
+| `view_cart` | Carrito de la sesión con cantidades, precios actuales y total. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Implementada (solo lectura) |
+
+## RAG del catálogo (Descubrir)
+
+El índice vectorial sirve para una sola cosa: **ordenar por parecido** los productos que ya pasaron los filtros
+en SQL. No es fuente de precio, stock ni disponibilidad (D-06).
+
+| Paso | Qué hace | Dónde |
+|---|---|---|
+| Documento | Un texto en inglés por producto, armado desde `products` + `brands` + `product_specs` (D-17): nombre, marca, categoría/subcategoría, descripciones, `recommended_for`, features, tags y specs. Sin precio ni stock (D-06) ni `not_recommended_for` (D-25). Metadata: `product_id`, `category`, `brand`, `active`. | `rag/document_builder.py` |
+| Embeddings | `bge-m3` por Ollama (`/api/embed`), en lotes. Un error de red o de modelo se convierte en `EmbeddingError`. | `rag/embeddings.py` |
+| Almacenamiento | Chroma embebido (`PersistentClient` en `CHROMA_PATH`, volumen `backend-data`, D-05), distancia coseno, upsert por `product_id`. | `rag/vector_store.py` |
+| Ingesta | `ensure_index` indexa solo si al índice le faltan productos. Corre en `python -m app.seed` y, al arrancar el backend, en un hilo que reintenta cada 15 s hasta que Ollama responda (D-26). | `rag/ingest.py` |
+| Búsqueda | (1) filtros en SQL: activos, categoría, marca, rango de precio, con stock; (2) embedding de la consulta y similitud en Chroma restringida a esos candidatos; (3) top 5 con `recommended_for` y `not_recommended_for`. Si el índice está vacío u Ollama no responde, ordena por palabras + rating (`semantic: false`). | `services/search.py` |
+
+```mermaid
+flowchart LR
+    Q["search_products(query, category, brand, max_price…)"] --> F[Filtros en SQL<br/>activos, categoría, marca, precio, stock]
+    F -->|IDs candidatos| E{¿Índice y bge-m3<br/>disponibles?}
+    E -->|sí| C[Chroma: similitud<br/>entre los candidatos]
+    E -->|no| K[Orden por palabras<br/>+ rating]
+    C & K --> T[Top 5 + usos recomendados<br/>y no recomendados]
+    T --> P[Precio y disponibilidad<br/>leídos de SQLite]
+```
+
+El catálogo está en inglés, así que la descripción de la tool le pide al modelo la consulta en inglés; `bge-m3` es
+multilingüe y tolera consultas en español, pero el orden por palabras (fallback) no.
 
 ## Componentes y responsabilidades
 
 | Componente | Responsabilidad | Estado |
 |---|---|---|
 | `frontend` | UI: catálogo, chat con micrófono, carrito, checkout, órdenes. Proxy de `/api`. | Base común: `Layout`, rutas, `types.ts`, `session.ts`; pantallas (planificado) |
-| `backend/app/api` | Routers HTTP: validan entrada y delegan en services. Formato común de errores. | Base común: `/api/health`, `errors.py`; routers (planificado) |
+| `backend/app/api` | Routers HTTP: validan entrada y delegan en services. Formato común de errores. | Base común: `/api/health`, `errors.py`; catálogo (`/api/products`, `/api/categories`, `/api/brands`, `/api/warehouses`, Descubrir); resto (planificado) |
 | `backend/app/schemas` | Contrato de la API (ver `docs/API.md`). | Base común |
-| `backend/app/services` | Lógica de negocio: catálogo, búsqueda, carrito, checkout, órdenes, inventario. | `stock_rules.py`; resto (planificado) |
+| `backend/app/services` | Lógica de negocio: catálogo, búsqueda, carrito, checkout, órdenes, inventario. | `stock_rules.py`, `catalog.py` y `search.py` (Descubrir); resto (planificado) |
 | `backend/app/db` | Modelos SQLAlchemy (uno por recorrido) y sesión con foreign keys activas. | Base común |
 | `backend/app/seed` | Valida el Excel y lo carga a SQLite al arrancar si la base está vacía (idempotente). | Base común |
-| `backend/app/rag` | document_builder, embeddings, vector_store, ingest (desde SQLite, D-17). | (planificado, Descubrir) |
+| `backend/app/rag` | document_builder, embeddings, vector_store, ingest (desde SQLite, D-17). Ver [RAG del catálogo](#rag-del-catálogo-descubrir). | Implementado (Descubrir) |
 | `backend/app/assistant` | Contratos `LLMClient`, tools y `AssistantReply`; clientes Ollama/OpenAI; loop del agente, prompts, contexto mínimo, idioma. | Implementado (PR A y B); guardrails de entrada/salida en el PR C |
 | `backend/app/observability` | Logs JSON con `run_id` por turno, saneados (sin datos personales ni secretos). | Implementado (PR B) |
 | `ollama` / `ollama-init` | Servidor de modelos locales y descarga inicial de modelos. | Fase 0 |
@@ -164,4 +191,30 @@ sequenceDiagram
     API-->>U: respuesta + tarjetas armadas con datos de la API
 ```
 
-El diagrama de secuencia de la compra se agrega con el recorrido Comprar.
+### Compra (recorrido Comprar, sin LLM)
+
+El asistente puede agregar al carrito, pero la compra solo se confirma desde la UI (D-12). El token del preview es el ID
+de operación: la orden se crea con exactamente lo que el usuario vio, una sola vez (D-27).
+
+```mermaid
+sequenceDiagram
+    actor U as Usuario
+    participant UI as Checkout (frontend)
+    participant P as POST /api/checkout/preview
+    participant O as POST /api/orders
+    participant DB as SQLite (una transacción)
+    U->>UI: "Ir al checkout"
+    UI->>P: {session_id}
+    P->>DB: carrito + precio y stock actuales
+    P-->>UI: líneas, total, confirmation_token (vence en 600 s)
+    U->>UI: confirma en el modal
+    UI->>O: {session_id, token, customer, fulfillment}
+    O->>DB: ¿token usado? → devuelve esa orden (200)
+    O->>DB: ¿vencido? → 410 PREVIEW_EXPIRED
+    O->>DB: líneas actuales == foto del preview? si no → 409 PREVIEW_OUTDATED + preview nuevo
+    O->>DB: BEGIN · UPDATE token SET used_at WHERE used_at IS NULL
+    O->>DB: UPDATE inventory ... WHERE available_qty >= :qty (por depósito, D-13)
+    O->>DB: INSERT orden MN-ORD-000123 + líneas · DELETE carrito · COMMIT
+    O-->>UI: OrderOut (201), sin email
+    Note over O,DB: cualquier error → ROLLBACK: ni stock, ni orden, ni carrito cambian
+```
