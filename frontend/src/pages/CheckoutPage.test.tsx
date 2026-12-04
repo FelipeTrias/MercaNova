@@ -119,7 +119,7 @@ describe('CheckoutPage', () => {
 
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByText(/Cambiaron precios o stock desde que abriste el resumen/)).toBeInTheDocument()
-    expect(within(dialog).getByText(/319,80/)).toBeInTheDocument()
+    expect(within(dialog).getAllByText(/319,80/)).toHaveLength(2)
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmar compra' }))
     await screen.findByText('¡Compra confirmada!')
