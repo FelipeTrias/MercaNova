@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { useCart } from '../cart/CartContext'
+import { ChatPanel } from '../chat/ChatPanel'
 import { HealthBadge } from './HealthBadge'
 
 const links = [
@@ -43,15 +44,13 @@ export function Layout() {
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-6xl flex-1 gap-6 px-4 py-6">
+      <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 lg:flex-row">
         <main className="min-w-0 flex-1">
           <Outlet />
         </main>
-        {/* Recorrido Asistir: acá va el panel de chat, siempre visible. */}
-        <aside id="chat-panel" aria-label="Asistente" className="hidden w-80 shrink-0 lg:block">
-          <div className="rounded-lg border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-500">
-            El asistente de compras llega con el recorrido Asistir.
-          </div>
+        {/* Recorrido Asistir: el panel de chat, siempre visible (debajo del contenido en pantallas chicas). */}
+        <aside id="chat-panel" aria-label="Asistente" className="w-full shrink-0 lg:w-96">
+          <ChatPanel />
         </aside>
       </div>
     </div>

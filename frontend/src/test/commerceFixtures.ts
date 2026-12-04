@@ -60,7 +60,7 @@ export interface Call {
   body: Record<string, unknown> | null
 }
 
-type Answer = { status: number; body: unknown }
+type Answer = { status: number; body: unknown; raw?: string }
 type Route = (call: Call) => Answer | Promise<Answer> | undefined
 
 export const apiError = (status: number, code: string, detail: string, data: unknown = null): Answer => ({ status, body: { detail, code, data } })
@@ -73,7 +73,7 @@ export function mockCommerceApi(route: Route) {
     const call: Call = { method: init?.method ?? 'GET', path: url.pathname, body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null }
     calls.push(call)
     const answer = (await route(call)) ?? defaults(call)
-    return new Response(JSON.stringify(answer.body), { status: answer.status })
+    return new Response(answer.raw ?? JSON.stringify(answer.body), { status: answer.status })
   })
   vi.stubGlobal('fetch', fetchMock)
   return { fetchMock, calls }

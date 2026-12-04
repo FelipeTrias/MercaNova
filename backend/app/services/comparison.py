@@ -35,6 +35,7 @@ def _fixed_rows(products: list[ProductDetail]) -> list[ComparisonRow]:
         return ComparisonRow(attribute=attribute, values={p.product_id: value_of(p) for p in products})
 
     return [
+        row("Producto", lambda p: p.name),
         row("Marca", lambda p: p.brand),
         row("Precio", lambda p: format_price(p.current_price)),
         row("Disponibilidad", lambda p: STOCK_LABELS.get(p.stock_status, p.stock_status) if p.active else "No disponible"),
