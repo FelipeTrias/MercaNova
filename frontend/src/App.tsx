@@ -1,6 +1,8 @@
 import { Route, Routes } from 'react-router-dom'
 import { Layout } from './components/Layout'
+import { CatalogPage } from './pages/CatalogPage'
 import { Placeholder } from './pages/Placeholder'
+import { ProductPage } from './pages/ProductPage'
 
 // Rutas de la app. Cada recorrido reemplaza su Placeholder por la pantalla real:
 // Descubrir → catálogo y ficha; Comprar → carrito, checkout, confirmación y órdenes.
@@ -8,8 +10,8 @@ function App() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route index element={<Placeholder title="Catálogo" owner="Descubrir" />} />
-        <Route path="productos/:productId" element={<Placeholder title="Ficha de producto" owner="Descubrir" />} />
+        <Route index element={<CatalogPage />} />
+        <Route path="productos/:productId" element={<ProductPage />} />
         <Route path="carrito" element={<Placeholder title="Carrito" owner="Comprar" />} />
         <Route path="checkout" element={<Placeholder title="Checkout" owner="Comprar" />} />
         <Route path="ordenes" element={<Placeholder title="Mis órdenes" owner="Comprar" />} />
