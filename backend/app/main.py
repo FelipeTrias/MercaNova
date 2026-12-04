@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from app.api import catalog, commerce, health
+from app.api import catalog, chat, commerce, health
 from app.api.errors import register_error_handlers
 from app.config import APP_NAME, APP_VERSION, get_settings
 from app.db.session import get_engine, init_db
@@ -42,6 +42,7 @@ def create_app(run_startup: bool = True) -> FastAPI:
     app.include_router(health.router, prefix=API_PREFIX)
     app.include_router(catalog.router, prefix=API_PREFIX)
     app.include_router(commerce.router, prefix=API_PREFIX)
+    app.include_router(chat.router, prefix=API_PREFIX)
     # Cada recorrido registra acá su router: catalog (Descubrir), chat/voice (Asistir), cart/checkout/orders (Comprar).
     return app
 
