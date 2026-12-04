@@ -38,8 +38,8 @@ def _ctx(db: Session, role: str = "customer") -> ToolContext:
 def test_registro_por_defecto_tiene_las_tools_reales_de_catalogo() -> None:
     names = build_registry().names
 
-    assert names == ["search_products", "get_product_details"]
-    assert all(spec.read_only for spec in default_tools())
+    assert names[:2] == ["search_products", "get_product_details"]
+    assert all(spec.read_only for spec in default_tools() if spec.name in {"search_products", "get_product_details"})
 
 
 def test_cada_tool_declara_sus_campos_para_el_modelo() -> None:

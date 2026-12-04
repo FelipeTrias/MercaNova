@@ -99,8 +99,8 @@ sequenceDiagram
 | Observabilidad | `run_id` por turno; logs JSON de cada llamada al LLM, tool call, corrección y resumen del turno, sin datos personales | `observability/logging.py` | Depurar y medir (D-24) |
 | Progreso | Eventos `thinking`, `tool_started`, `tool_finished`, `final` con textos en español ("Buscando productos…") | `agent.py` (`on_event`) | Se muestran en el chat en el PR D |
 
-**Pendiente de otros recorridos (contrato acordado):** fallback parcial en `get_price_and_stock` (Comprar): si el precio
-está pero el stock no se pudo leer, devuelve el precio con `"stock_verified": false` y el asistente lo dice.
+**Fallback parcial en `get_price_and_stock` (Comprar, implementado):** si el precio está pero el stock no se pudo leer,
+devuelve el precio con `"stock_verified": false` y un `message` para que el asistente lo diga.
 
 ## Tools del asistente (recorridos)
 
@@ -114,9 +114,9 @@ lista, registra exactamente esa (así los tests del agente usan tools falsas).
 | `get_product_details` | Ficha de un producto: specs, features, garantía, devolución, usos, precio y disponibilidad actuales. | `services/catalog.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
 | `compare_products` | Specs comunes, precio y stock actuales de 2 a 4 productos. | `services/catalog.py` | `tools/compare_tools.py` (Asistir) | Planificada |
 | `get_related_products` | Alternativas, accesorios y comprados juntos. | `services/catalog.py` | `tools/compare_tools.py` (Asistir) | Planificada |
-| `get_price_and_stock` | Precio y disponibilidad actuales desde SQLite. | `services/inventory.py` | `tools/commerce_tools.py` (Comprar) | Planificada |
-| `add_to_cart` | Agregar un producto validando stock. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Planificada |
-| `view_cart` | Ver el carrito actual con totales. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Planificada |
+| `get_price_and_stock` | Precio actual, de lista, disponible total y estado, leídos de SQLite en ese momento; `stock_verified=false` si el stock no se pudo leer; avisa si el producto está inactivo. | `services/inventory.py` | `tools/commerce_tools.py` (Comprar) | Implementada (solo lectura) |
+| `add_to_cart` | Suma unidades (1–20) al carrito de la sesión validando activo y stock (D-28); devuelve el carrito resumido. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Implementada (escribe, nunca se reintenta) |
+| `view_cart` | Carrito de la sesión con cantidades, precios actuales y total. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Implementada (solo lectura) |
 
 ## RAG del catálogo (Descubrir)
 
@@ -191,4 +191,30 @@ sequenceDiagram
     API-->>U: respuesta + tarjetas armadas con datos de la API
 ```
 
-El diagrama de secuencia de la compra se agrega con el recorrido Comprar.
+### Compra (recorrido Comprar, sin LLM)
+
+El asistente puede agregar al carrito, pero la compra solo se confirma desde la UI (D-12). El token del preview es el ID
+de operación: la orden se crea con exactamente lo que el usuario vio, una sola vez (D-27).
+
+```mermaid
+sequenceDiagram
+    actor U as Usuario
+    participant UI as Checkout (frontend)
+    participant P as POST /api/checkout/preview
+    participant O as POST /api/orders
+    participant DB as SQLite (una transacción)
+    U->>UI: "Ir al checkout"
+    UI->>P: {session_id}
+    P->>DB: carrito + precio y stock actuales
+    P-->>UI: líneas, total, confirmation_token (vence en 600 s)
+    U->>UI: confirma en el modal
+    UI->>O: {session_id, token, customer, fulfillment}
+    O->>DB: ¿token usado? → devuelve esa orden (200)
+    O->>DB: ¿vencido? → 410 PREVIEW_EXPIRED
+    O->>DB: líneas actuales == foto del preview? si no → 409 PREVIEW_OUTDATED + preview nuevo
+    O->>DB: BEGIN · UPDATE token SET used_at WHERE used_at IS NULL
+    O->>DB: UPDATE inventory ... WHERE available_qty >= :qty (por depósito, D-13)
+    O->>DB: INSERT orden MN-ORD-000123 + líneas · DELETE carrito · COMMIT
+    O-->>UI: OrderOut (201), sin email
+    Note over O,DB: cualquier error → ROLLBACK: ni stock, ni orden, ni carrito cambian
+```

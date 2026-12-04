@@ -480,3 +480,37 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   como el catálogo está en inglés una consulta en español encuentra menos. Un hilo en segundo plano es un poco más
   difícil de testear (se testea `index_with_retries` con `sleep` falso). Si cambia el texto de los documentos, el
   índice no se reconstruye solo: hay que correr `python -m app.seed --reset` o borrar `var/chroma`.
+
+## D-27 · Confirmación de compra: el token se reclama con un UPDATE condicional y se compara contra la foto del preview
+
+- **Fecha:** 2026-12-04 · **Estado:** Vigente · **Relacionado:** RF-11, RF-12, RF-15, CL-07 a CL-10, D-13, `backend/app/services/checkout.py`, `backend/app/services/orders.py`
+- **Problema:** `POST /api/orders` tiene que crear la orden exactamente con lo que el usuario vio en el modal, una sola vez
+  aunque haga doble clic, y sin dejar nada a medias si falla.
+- **Alternativas:** (a) confiar en el preview y crear la orden con sus líneas sin revalidar; (b) revalidar contra el
+  carrito y el precio actuales, y detectar el doble clic buscando si ya hay una orden con ese token; (c) como (b), pero
+  el request "reclama" el token con `UPDATE checkout_previews SET used_at = :now WHERE token = :t AND used_at IS NULL`
+  como primera escritura de la transacción.
+- **Decisión:** (c). El preview guarda la foto `[{product_id, name, quantity, unit_price_cents}]`; al confirmar se
+  recalculan las líneas del carrito con precio y stock actuales y, si no son idénticas a la foto, se responde 409
+  `PREVIEW_OUTDATED` con un preview nuevo (si ya no alcanza el stock, 409 `INSUFFICIENT_STOCK`). Si son iguales, en una
+  transacción: se reclama el token (si otro request ya lo reclamó, rollback y se devuelve su orden con 200), se descuenta
+  el stock (D-13), se inserta la orden `MN-ORD-` + siguiente id y se vacía el carrito. Cualquier excepción hace rollback.
+  Un token ya usado devuelve su orden aunque haya vencido; uno vencido sin usar da 410.
+- **Justificación:** (a) permite comprar a un precio viejo o sin stock; en (b) dos requests simultáneos pasan los dos el
+  chequeo antes de que el otro escriba y descuentan dos veces. El UPDATE condicional hace que solo uno pueda seguir, igual
+  que el descuento de stock. Comparar la foto completa (no solo el total) detecta también cambios de cantidad en otra pestaña.
+- **Trade-offs:** el número de orden `max(id) + 1` depende de que SQLite serialice las escrituras (la columna es `UNIQUE`,
+  un choque da error y rollback, nunca una orden duplicada). Un `PREVIEW_OUTDATED` deja un preview viejo sin usar en la
+  tabla (no se limpian; volumen despreciable para el prototipo).
+
+## D-28 · Pedir más unidades que el stock se rechaza con 409; no se ajusta al máximo disponible
+
+- **Fecha:** 2026-12-04 · **Estado:** Vigente · **Relacionado:** RF-09, RF-10, CL-03, CL-04, `backend/app/services/cart.py`, tool `add_to_cart`
+- **Problema:** qué hacer cuando el usuario (o el asistente) pide agregar más de lo disponible o más de 20 por línea.
+- **Alternativas:** (a) agregar lo que haya y avisar; (b) rechazar sin cambiar el carrito, con el disponible en `data`.
+- **Decisión:** (b). `add_item` suma la cantidad pedida a la que ya había y valida el total de la línea: más que el
+  disponible → 409 `INSUFFICIENT_STOCK` (`data.available`); más de 20 → 400 `QUANTITY_LIMIT`; inactivo → 409
+  `PRODUCT_INACTIVE`. La misma regla corre para la UI y para la tool `add_to_cart`.
+- **Justificación:** el carrito nunca cambia sin que el usuario lo sepa; en el chat el error vuelve al modelo como tool
+  result con el disponible real y lo explica (D-19), en vez de decir "agregué 5" cuando agregó 2.
+- **Trade-offs:** el usuario tiene que reintentar con otra cantidad (la UI puede ofrecer el máximo con `data.available`).
