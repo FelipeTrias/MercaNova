@@ -4,6 +4,7 @@
 import { Link, useParams } from 'react-router-dom'
 import { getProduct } from '../api/catalog'
 import type { ProductDetail, RelationType, SpecOut } from '../api/types'
+import { AddToCart } from '../cart/AddToCart'
 import { PriceTag, ProductImage, Rating, StockBadge } from '../components/ProductBits'
 import { useApi } from '../hooks/useApi'
 
@@ -71,7 +72,7 @@ function ProductView({ product }: { product: ProductDetail }) {
           </div>
           <p className="text-sm leading-relaxed text-slate-700">{product.description}</p>
           <UsageLists recommended={product.recommended_for} notRecommended={product.not_recommended_for} />
-          {/* Recorrido Comprar: acá va el botón "Agregar al carrito". */}
+          <AddToCart product={product} />
         </div>
       </div>
 

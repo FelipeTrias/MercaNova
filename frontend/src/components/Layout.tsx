@@ -1,4 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom'
+import { useCart } from '../cart/CartContext'
 import { HealthBadge } from './HealthBadge'
 
 const links = [
@@ -9,6 +10,8 @@ const links = [
 
 // Estructura común de todas las pantallas: encabezado con navegación, contenido y lugar fijo para el chat.
 export function Layout() {
+  const { cart } = useCart()
+  const cartCount = cart?.total_items ?? 0
   return (
     <div className="flex min-h-screen flex-col">
       <header className="border-b border-slate-200 bg-white">
@@ -28,6 +31,11 @@ export function Layout() {
                 }
               >
                 {link.label}
+                {link.to === '/carrito' && cartCount > 0 && (
+                  <span aria-label={`${cartCount} productos`} className="ml-1.5 rounded-full bg-indigo-600 px-1.5 py-0.5 text-xs font-semibold text-white tabular-nums">
+                    {cartCount}
+                  </span>
+                )}
               </NavLink>
             ))}
           </nav>
