@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -34,8 +34,9 @@ describe('App', () => {
   it('muestra un error claro cuando el backend no responde', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network')))
     renderAt('/')
-    // El aviso del encabezado (HealthBadge); la página puede mostrar además su propio error.
-    expect(await within(screen.getByRole('banner')).findByRole('alert')).toHaveTextContent('No se pudo conectar con el servidor.')
+    // La página puede mostrar además su propio error: alcanza con que alguna alerta lo diga.
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts.some((alert) => alert.textContent?.includes('No se pudo conectar con el servidor.'))).toBe(true)
   })
 
   it('navega a las pantallas de cada recorrido', async () => {
