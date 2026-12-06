@@ -140,8 +140,9 @@ describe('VoiceButton', () => {
     const onTranscript = vi.fn()
     render(<VoiceButton onTranscript={onTranscript} onError={onError} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Grabar consulta por voz' }))
-    await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Detener grabación y enviar' })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Grabar consulta por voz' })))
+    expect(FakeRecorder.instances).toHaveLength(1)
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Detener grabación y enviar' })))
 
     expect(onError).toHaveBeenLastCalledWith(VOICE_ERRORS.empty)
     expect(onTranscript).not.toHaveBeenCalled()
