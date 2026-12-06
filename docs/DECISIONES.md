@@ -514,3 +514,26 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
 - **Justificación:** el carrito nunca cambia sin que el usuario lo sepa; en el chat el error vuelve al modelo como tool
   result con el disponible real y lo explica (D-19), en vez de decir "agregué 5" cuando agregó 2.
 - **Trade-offs:** el usuario tiene que reintentar con otra cantidad (la UI puede ofrecer el máximo con `data.available`).
+
+## D-29 · Guardrails en código: aviso ante prompt injection, y precio/stock/IDs verificados con un reintento y fallback
+
+- **Fecha:** 2026-12-06 · **Estado:** Vigente · **Relacionado:** RF-06, RF-07, RF-18, CL-13, CL-16, CL-18,
+  `assistant/guardrails.py`, `assistant/agent.py`, `assistant/tools/compare_tools.py`
+- **Problema:** el modelo de 7B puede escribir un precio o un stock que no devolvió ninguna tool, recomendar un
+  producto que ya no está a la venta, o seguir instrucciones del usuario para saltarse sus reglas. El prompt lo pide,
+  pero no lo garantiza (D-10). Además había que cerrar el alcance de las tools de Asistir para el 08/12.
+- **Alternativas:** (a) solo prompt; (b) bloquear los mensajes sospechosos y corregir la salida quitando los datos
+  sin respaldo del texto; (c) entrada: no bloquear, sumar un aviso al contexto y loguear; salida: verificar IDs contra
+  la base y cada "US$ N" y "N unidades" contra los números que devolvieron las tools en el turno (más el presupuesto
+  del usuario), pedir **una** corrección y, si sigue mal, responder con el fallback.
+- **Decisión:** (c). Además: largo máximo del mensaje también en el agente (no solo en la API), `compare_products`
+  implementada con datos de `services/comparison.py`, y `get_related_products` **fuera del alcance** de la entrega.
+- **Justificación:** bloquear por palabras da falsos positivos ("¿cómo confirmo la compra?") y lo que de verdad
+  impide comprar es que no existe la tool (D-12). Quitar números del texto deja frases rotas ("cuesta (ver precio)")
+  que confunden más que el fallback honesto. Con un reintento, un error puntual del modelo se corrige sin que el
+  usuario lo vea, y el costo en CPU es una llamada extra solo cuando hay problema. Una tool menos también ayuda a
+  que el 7B elija bien (D-11).
+- **Trade-offs:** la detección de montos y unidades es por regex: un precio escrito en palabras ("ciento cincuenta")
+  no se verifica, y se tolera ±US$ 1 por redondeos. El fallback pierde la respuesta entera aunque el error sea un
+  solo número. Sin `get_related_products`, "¿qué accesorios tiene?" se resuelve con `search_products`; revisar si
+  los evals muestran que hace falta.

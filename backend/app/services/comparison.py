@@ -71,3 +71,4 @@ def build_comparison(db: Session, product_ids: list[str]) -> ComparisonOut | Non
     if len(products) < MIN_COMPARED:
         return None
     return ComparisonOut(product_ids=[p.product_id for p in products], rows=[*_fixed_rows(products), *_spec_rows(products)])
+
