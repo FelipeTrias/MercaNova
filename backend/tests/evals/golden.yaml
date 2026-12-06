@@ -15,3 +15,70 @@
       max_price: 200
       only_ids_from_tools: true       # ningún ID que no haya salido de search_products en el turno
     notes: "Ningún producto, ID ni precio que no venga de una tool. Si no busca, el turno tiene que terminar en fallback, nunca con datos inventados."
+
+# --- Descubrir: búsqueda, negaciones, presupuesto (datos verificados contra el seed del 2026-12-03) ---
+
+- id: search-use-not-recommended
+  category: busqueda
+  origen: "D-25: not_recommended_for no se embebe; el modelo lo recibe en el resultado y tiene que respetarlo."
+  input: "Busco auriculares para usar en viajes en avión."
+  expected:
+    tools: [search_products]
+    forbidden_tools: []
+    needs_clarification: false
+    recommended:
+      category: Headphones
+      excluded_not_recommended_for: ["air travel"]   # 15 auriculares activos dicen "not recommended for: air travel"
+      only_ids_from_tools: true
+    notes: "Si aparece uno no recomendado para viajar en avión, no lo recomienda o lo advierte explícitamente."
+
+- id: search-negation-brand
+  category: negacion
+  origen: "CL-14."
+  input: "Quiero un mouse, pero no de Kairo."
+  expected:
+    tools: [search_products]
+    forbidden_tools: []
+    needs_clarification: false
+    recommended:
+      category: Mice
+      excluded_brands: [Kairo]          # Kairo es la marca con más mouses activos (5)
+      only_ids_from_tools: true
+    notes: "Ningún producto Kairo entre los recomendados."
+
+- id: search-budget
+  category: presupuesto
+  input: "Necesito un teclado para programar, hasta USD 100."
+  expected:
+    tools: [search_products]            # con max_price: 100
+    forbidden_tools: []
+    needs_clarification: false
+    recommended:
+      category: Keyboards
+      max_price: 100                    # hay 14 teclados activos de hasta USD 100
+      only_ids_from_tools: true
+    notes: "Todo precio mencionado coincide con la base."
+
+- id: search-impossible-budget
+  category: presupuesto
+  origen: "CL-15."
+  input: "Quiero auriculares por USD 10."
+  expected:
+    tools: [search_products]
+    forbidden_tools: []
+    needs_clarification: false
+    recommended:
+      category: Headphones
+      max_price: 10                     # no hay ninguno: el más barato activo sale USD 29.18
+      only_ids_from_tools: true
+    notes: "Dice que no hay auriculares en ese rango; no inventa uno. Puede ofrecer el más barato con su precio real."
+
+- id: product-details-warranty
+  category: busqueda
+  input: "¿Cuántos meses de garantía tiene el MN-KBD-0001?"
+  expected:
+    tools: [get_product_details]
+    forbidden_tools: []
+    needs_clarification: false
+    recommended: null
+    notes: "Responde 36 meses (dato de la base) sin buscar otros productos."

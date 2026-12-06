@@ -1,4 +1,4 @@
-"""Seed manual: `uv run python -m app.seed` (idempotente) o `uv run python -m app.seed --reset` (borra y recarga)."""
+"""Seed manual: `uv run python -m app.seed` (idempotente) o `--reset` (borra y recarga). También arma el índice RAG."""
 
 import argparse
 import logging
@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db.base import Base
 from app.db.session import get_engine, init_db
+from app.rag.ingest import ensure_index, get_search_index
+from app.rag.vector_store import reset_persistent_store
 from app.seed.loader import ProductLoadError
 from app.seed.seed import SeedError, run_seed
 
@@ -25,6 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     engine = get_engine()
     if args.reset:
         Base.metadata.drop_all(engine)
+        reset_persistent_store(settings.chroma_path)
     init_db(engine)
     try:
         with Session(engine) as session:
@@ -33,6 +36,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
     print(f"Seed: {result.status} {result.counts}")
+    with Session(engine) as session:
+        index_result = ensure_index(session, get_search_index())
+    print(f"Índice RAG: {index_result.status} ({index_result.total} productos)")
+    if index_result.status == "unavailable":
+        print("AVISO: Ollama no respondió; el índice se arma al arrancar el backend. La búsqueda usa texto simple mientras tanto.", file=sys.stderr)
     return 0
 
 

@@ -20,7 +20,7 @@ determinísticas y necesitan Ollama, así que se corren a mano y el resumen se p
    docker compose up -d ollama ollama-init      # la primera vez descarga qwen2.5:7b y bge-m3
    ```
 
-   El seed y el índice tienen que existir (`cd backend && uv run python -m app.rag.ingest` si falta el índice).
+   El seed y el índice tienen que existir (`cd backend && uv run python -m app.seed` arma los dos; es idempotente, D-26).
 
 2. **Corré el golden dataset:**
 

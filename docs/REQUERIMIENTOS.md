@@ -6,19 +6,19 @@ Cada requerimiento de la letra → dónde está implementado → qué test lo cu
 Estados: **Completo** (implementado y con test) · **Parcial** (implementado en parte o sin test) · **Pendiente**.
 Recorridos: **D** = Descubrir · **A** = Asistir · **C** = Comprar · **Base** = base común · **Todos**.
 
-Última actualización: **Asistir PR B** — 2026-11-26.
+Última actualización: **Descubrir (catálogo, RAG y tools)** — 2026-12-03.
 
 ## Requerimientos funcionales
 
 | ID | Requerimiento | Recorrido | Dónde se implementa | Test que lo cubre | Estado |
 |---|---|---|---|---|---|
-| RF-01 | Catálogo de productos | Base + D | Hecho: modelos `db/models/catalog.py`, `seed/` (360 productos). Falta: `services/catalog.py`, `GET /api/products`, página Catálogo | `test_seed.py`, `test_loader.py` · pendiente `test_api_catalog.py` | Parcial |
-| RF-02 | Búsqueda en lenguaje natural | D | `rag/`, `services/search.py`, tool `search_products` | `test_search.py`, golden dataset | Pendiente |
+| RF-01 | Catálogo de productos | Base + D | Hecho: modelos `db/models/catalog.py`, `seed/` (360 productos), `services/catalog.py`, `GET /api/products` (filtros, orden, paginación), `/api/products/{id}` (ficha con specs, stock por depósito y relacionados), `/api/categories`, `/api/brands`, `/api/warehouses`. Falta: páginas Catálogo y Ficha | `test_seed.py`, `test_loader.py`, `test_catalog.py`, `test_api_catalog.py` | Parcial |
+| RF-02 | Búsqueda en lenguaje natural | D | Hecho: índice Chroma con `bge-m3` armado desde SQLite (D-17, D-25, D-26), búsqueda híbrida en `services/search.py` (filtros SQL + similitud, fallback por palabras), tools `search_products` y `get_product_details`. Falta: correr los casos de Descubrir del golden dataset con el runner (PR F) | `test_rag.py`, `test_search.py`, `test_catalog_tools.py` · golden: `search-*` | Parcial |
 | RF-03 | Asistente inteligente | A | Hecho: clientes Ollama/OpenAI con retry (PR A); loop del agente con stop conditions, fallback, historial por sesión, contexto mínimo, logs con `run_id` y eventos de progreso (PR B). Falta: `POST /api/chat` y panel de chat (PR D) | `test_agent.py` (27 casos con FakeLLM), `test_llm_*.py`, `test_context.py`, `test_chat_history.py` | Parcial |
 | RF-04 | Recomendaciones explicadas | A | `AssistantReply.recommended_product_ids`, `prompts.py`, tarjetas en el chat | `test_llm_contract.py` · pendiente `test_agent.py`, golden | Pendiente |
 | RF-05 | Aclaraciones | A | `AssistantReply.intent = clarify` exige `needs_clarification` y la pregunta (validado en código, D-23); el prompt pide aclarar si falta tipo de producto o uso | `test_llm_contract.py` · pendiente golden (ambiguas, PR F) | Parcial |
 | RF-06 | Comparación | A | tool `compare_products`, `ChatResponse.comparison` armada por el backend, vista en el chat | pendiente `test_compare_tools.py`, golden | Pendiente |
-| RF-07 | Información actual (precio, stock) | C + D | tool `get_price_and_stock` (D-11), índice sin precio ni stock (D-06), guardrail de precios | pendiente `test_commerce_tools.py`, `test_guardrails.py`, golden (grounding) | Pendiente |
+| RF-07 | Información actual (precio, stock) | C + D | Hecho (D): índice sin precio ni stock (D-06); `search_products` y `get_product_details` leen precio y disponibilidad de SQLite. Falta (C): tool `get_price_and_stock` (D-11), guardrail de precios | `test_rag.py::test_documento_tiene_contenido_estatico_y_nunca_precio_ni_stock`, `test_search.py::test_precio_y_stock_salen_de_sqlite` · pendiente `test_commerce_tools.py`, `test_guardrails.py`, golden (grounding) | Parcial |
 | RF-08 | Entrada por voz | A | `POST /api/voice/transcribe` (faster-whisper), botón de micrófono | pendiente `test_api_voice.py` | Pendiente |
 | RF-09 | Carrito | C | Hecho: tablas `carts`/`cart_items`, schemas. Falta: `services/cart.py`, `/api/cart`, página Carrito | `test_schemas.py` · pendiente `test_cart.py` | Parcial |
 | RF-10 | Validación de disponibilidad | C | Hecho: CHECK en `inventory` (sin negativos, invariante). Falta: validación en `services/cart.py` e `inventory.py` | `test_models.py` · pendiente `test_cart.py`, `test_checkout.py` | Parcial |

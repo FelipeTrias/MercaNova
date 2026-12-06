@@ -439,3 +439,44 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   o importar después a una herramienta de trazas. La comparación formal con MLflow y Langfuse se documenta en el PR F.
 - **Trade-offs:** no hay interfaz gráfica para navegar las trazas; para el volumen del prototipo alcanza con
   `docker compose logs backend | grep run_...`.
+
+## D-25 · El texto que se embebe no incluye `not_recommended_for`; ese campo va al modelo en el resultado de la tool
+
+- **Fecha:** 2026-12-03 · **Estado:** Vigente · **Relacionado:** RF-02, RF-04, D-06, D-17, `app/rag/document_builder.py`, `app/assistant/tools/catalog_tools.py`
+- **Problema:** cada producto del dataset tiene `recommended_for` y `not_recommended_for`. Un embedding no entiende la
+  negación: si el documento dice "Not recommended for: gaming", la consulta "auriculares para gaming" queda *cerca* de
+  ese producto y la búsqueda lo trae entre los primeros, justo al revés de lo que dice el catálogo.
+- **Alternativas:** (a) embeber todos los campos, incluido `not_recommended_for`, y confiar en que el modelo lo
+  descarte; (b) dejarlo fuera del texto embebido y devolvérselo al modelo en el resultado de `search_products` y
+  `get_product_details`; (c) usarlo como filtro duro en código (excluir productos cuyo `not_recommended_for` coincida
+  con palabras de la consulta).
+- **Decisión:** (b). El documento lleva nombre, marca, categoría, descripciones, `recommended_for`, features, tags y
+  specs (nunca precio ni stock, D-06). `not_recommended_for` no se embebe, pero sí está en los campos que ve el modelo,
+  para que pueda advertir ("este no es para gaming") o descartar el producto.
+- **Justificación:** el ranking semántico solo recibe señales positivas, que es lo que un embedding sabe comparar; la
+  información negativa no se pierde, la interpreta el LLM, que sí entiende negaciones. (c) se descartó porque comparar
+  palabras sueltas da falsos positivos ("no para uso profesional" excluiría productos al buscar "profesional").
+- **Trade-offs:** un producto no recomendado para el uso pedido todavía puede aparecer entre los 5 si el resto del texto
+  se parece mucho; depende del modelo advertirlo. Se cubre con el caso `search-use-not-recommended` del golden dataset.
+  Si los evals muestran que el modelo lo ignora, revisar un filtro en código con la lista exacta de usos.
+
+## D-26 · El índice RAG se arma en el seed y, si falta, en segundo plano al arrancar el backend, con fallback a texto
+
+- **Fecha:** 2026-12-03 · **Estado:** Vigente · **Relacionado:** RF-02, RNF-01, RNF-04, D-05, D-09, D-17, `app/rag/ingest.py`, `app/main.py`, `app/services/search.py`
+- **Problema:** el índice necesita embeddings de `bge-m3`, que sirve Ollama. En un clone limpio con
+  `docker compose up`, el backend arranca mientras `ollama-init` todavía descarga los modelos (D-09): si el arranque
+  esperara al índice, la API tardaría minutos en levantar o fallaría el healthcheck; si no hubiera índice, la búsqueda
+  del asistente no funcionaría.
+- **Alternativas:** (a) indexar de forma bloqueante en el `lifespan` del backend; (b) indexar solo con un comando
+  manual; (c) indexar en el seed (`python -m app.seed`) y, al arrancar, en un hilo aparte que reintenta cada 15 s
+  (hasta 40 intentos, ~10 min) solo si al índice le faltan productos; mientras no esté, la búsqueda ordena por
+  coincidencia de palabras + rating.
+- **Decisión:** (c). `ensure_index` es idempotente (no hace nada si el índice ya tiene todos los productos) y nunca
+  lanza por Ollama caído. `search_products` devuelve `semantic: false` cuando usó el orden por palabras, y lo loguea.
+- **Justificación:** la API y el catálogo quedan disponibles enseguida (el healthcheck no depende de Ollama), el índice
+  se completa solo cuando el modelo de embeddings está listo y nadie tiene que acordarse de correr un comando. El
+  fallback hace que la búsqueda degrade en calidad en vez de fallar (RNF-04).
+- **Trade-offs:** durante los primeros minutos de un clone limpio la búsqueda es peor (por palabras, sin semántica), y
+  como el catálogo está en inglés una consulta en español encuentra menos. Un hilo en segundo plano es un poco más
+  difícil de testear (se testea `index_with_retries` con `sleep` falso). Si cambia el texto de los documentos, el
+  índice no se reconstruye solo: hay que correr `python -m app.seed --reset` o borrar `var/chroma`.

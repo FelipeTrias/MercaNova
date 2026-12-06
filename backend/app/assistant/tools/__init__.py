@@ -9,12 +9,19 @@ Cada módulo expone `TOOLS: list[ToolSpec]`; `build_registry()` los junta. No ex
 """
 
 from app.assistant.tools.base import ToolRegistry, ToolSpec
+from app.assistant.tools.catalog_tools import TOOLS as CATALOG_TOOLS
 
 
-# Junta las tools de los tres recorridos en un registro. Cada recorrido agrega acá su import cuando lo tenga.
+# Tools reales de la app. Cada recorrido suma acá su lista cuando la tenga.
+def default_tools() -> list[ToolSpec]:
+    """Devuelve las tools reales de todos los recorridos implementados."""
+    return [*CATALOG_TOOLS]
+
+
+# Arma el registro: sin argumentos, con las tools reales; con una lista (tests, evals), exactamente esas.
 def build_registry(extra_tools: list[ToolSpec] | None = None) -> ToolRegistry:
-    """Devuelve el registro con todas las tools del asistente."""
+    """Devuelve el registro con las tools del asistente."""
     registry = ToolRegistry()
-    for spec in extra_tools or []:
+    for spec in default_tools() if extra_tools is None else extra_tools:
         registry.register(spec)
     return registry
