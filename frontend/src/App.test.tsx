@@ -34,7 +34,9 @@ describe('App', () => {
   it('muestra un error claro cuando el backend no responde', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network')))
     renderAt('/')
-    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo conectar con el servidor.')
+    // La página puede mostrar además su propio error: alcanza con que alguna alerta lo diga.
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts.some((alert) => alert.textContent?.includes('No se pudo conectar con el servidor.'))).toBe(true)
   })
 
   it('navega a las pantallas de cada recorrido', async () => {
