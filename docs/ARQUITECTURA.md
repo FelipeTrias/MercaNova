@@ -112,8 +112,8 @@ lista, registra exactamente esa (así los tests del agente usan tools falsas).
 |---|---|---|---|---|
 | `search_products` | Búsqueda híbrida: filtros SQL (categoría, marca, precio, activo, stock) + similitud en Chroma, top 5, con usos recomendados y no recomendados. Si la categoría o la marca no existen, devuelve los nombres válidos. | `services/search.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
 | `get_product_details` | Ficha de un producto: specs, features, garantía, devolución, usos, precio y disponibilidad actuales. | `services/catalog.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
-| `compare_products` | Specs comunes, precio y stock actuales de 2 a 4 productos. | `services/catalog.py` | `tools/compare_tools.py` (Asistir) | Planificada |
-| `get_related_products` | Alternativas, accesorios y comprados juntos. | `services/catalog.py` | `tools/compare_tools.py` (Asistir) | Planificada |
+| `compare_products` | Marca, precio y stock actuales, valoración, garantía y hasta 5 specs en común de 2 a 4 productos. | `services/comparison.py` | `tools/compare_tools.py` (Asistir) | Implementada (solo lectura) |
+| `get_related_products` | Alternativas, accesorios y comprados juntos. | — | — | Fuera del alcance (D-29) |
 | `get_price_and_stock` | Precio actual, de lista, disponible total y estado, leídos de SQLite en ese momento; `stock_verified=false` si el stock no se pudo leer; avisa si el producto está inactivo. | `services/inventory.py` | `tools/commerce_tools.py` (Comprar) | Implementada (solo lectura) |
 | `add_to_cart` | Suma unidades (1–20) al carrito de la sesión validando activo y stock (D-28); devuelve el carrito resumido. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Implementada (escribe, nunca se reintenta) |
 | `view_cart` | Carrito de la sesión con cantidades, precios actuales y total. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Implementada (solo lectura) |

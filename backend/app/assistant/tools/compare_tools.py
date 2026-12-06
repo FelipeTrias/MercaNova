@@ -1,25 +1,24 @@
-"""Tools de comparación del asistente (recorrido Asistir): `compare_products` y `get_related_products`.
+"""Tool de comparación del asistente (recorrido Asistir): `compare_products`.
+
+`get_related_products` quedó fuera del alcance de la entrega (D-29).
 
 Solo lectura. Los datos salen de `services/comparison.py` (SQLite en el momento): precio y stock nunca vienen del
 índice ni del texto del modelo (RF-07). La tabla que ve el usuario la vuelve a armar el backend con
 `compare_product_ids` de la respuesta final; esta tool le da al modelo los datos para explicar las diferencias.
 """
 
-from typing import Any, Literal
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.assistant.tools.base import ToolContext, ToolSpec
 from app.services.catalog import CatalogError
-from app.services.comparison import MAX_COMPARED, MAX_RELATED, MIN_COMPARED, build_comparison, related_products
+from app.services.comparison import MAX_COMPARED, MIN_COMPARED, build_comparison
 
 PRODUCT_ID_PATTERN = r"^MN-[A-Z]{3}-\d{4}$"
-ProductIdField = Field(pattern=PRODUCT_ID_PATTERN, description="ID tal como vino en una tool (ej. MN-HEA-0003).")
-
 FIXED_ATTRIBUTES = {"Producto": "name", "Marca": "brand", "Precio": "price", "Disponibilidad": "availability", "Valoración": "rating", "Garantía": "warranty"}
 MAX_MODEL_SPECS = 5
 COMPARE_MODEL_FIELDS = frozenset({"products", "product_id", *FIXED_ATTRIBUTES.values(), "features", "attribute", "value"})
-RELATED_MODEL_FIELDS = frozenset({"related", "product_id", "name", "brand", "relation_type", "current_price", "available", "message"})
 
 
 class CompareProductsArgs(BaseModel):
@@ -27,19 +26,8 @@ class CompareProductsArgs(BaseModel):
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    product_ids: list[str] = Field(
+    product_ids: list[Annotated[str, Field(pattern=PRODUCT_ID_PATTERN)]] = Field(
         min_length=MIN_COMPARED, max_length=MAX_COMPARED, description="Entre 2 y 4 IDs de productos a comparar, tal como vinieron en otra tool."
-    )
-
-
-class RelatedProductsArgs(BaseModel):
-    """Argumentos de get_related_products."""
-
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    product_id: str = ProductIdField
-    relation_type: Literal["alternative_to", "accessory_for", "often_bought_with"] | None = Field(
-        default=None, description="alternative_to = alternativas; accessory_for = accesorios; often_bought_with = se compran juntos. Vacío = todos."
     )
 
 
@@ -63,13 +51,6 @@ def _compare(args: CompareProductsArgs, ctx: ToolContext) -> dict[str, Any]:
     }
 
 
-def _related(args: RelatedProductsArgs, ctx: ToolContext) -> dict[str, Any]:
-    related = related_products(ctx.db, args.product_id, args.relation_type)
-    result: dict[str, Any] = {"related": related}
-    if not related:
-        result["message"] = "No hay productos relacionados a la venta para ese producto."
-    return result
-
 
 TOOLS: list[ToolSpec] = [
     ToolSpec(
@@ -81,17 +62,6 @@ TOOLS: list[ToolSpec] = [
         args_model=CompareProductsArgs,
         handler=_compare,
         model_fields=COMPARE_MODEL_FIELDS,
-        read_only=True,
-    ),
-    ToolSpec(
-        name="get_related_products",
-        description=(
-            f"Devuelve hasta {MAX_RELATED} productos relacionados con uno (alternativas, accesorios o que se compran juntos), con precio y stock actuales. "
-            "Usala cuando el usuario pide alternativas o accesorios de un producto concreto. No la uses para una búsqueda general."
-        ),
-        args_model=RelatedProductsArgs,
-        handler=_related,
-        model_fields=RELATED_MODEL_FIELDS,
         read_only=True,
     ),
 ]

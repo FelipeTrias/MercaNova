@@ -2,7 +2,7 @@
 
 - base.py           → contrato común (ToolSpec, ToolRegistry, ToolContext, ToolResult)
 - catalog_tools.py  → Descubrir: search_products, get_product_details
-- compare_tools.py  → Asistir: compare_products, get_related_products
+- compare_tools.py  → Asistir: compare_products
 - commerce_tools.py → Comprar: get_price_and_stock, add_to_cart, view_cart
 
 Cada módulo expone `TOOLS: list[ToolSpec]`; `build_registry()` los junta. No existe tool para crear órdenes (D-12).

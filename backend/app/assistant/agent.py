@@ -342,8 +342,8 @@ class ShoppingAgent:
             log_event(logger, "final_language_mismatch", level=logging.WARNING, run_id=state.run_id)
         return reply
 
-    # Guardrail de salida (PR C): IDs contra la base y montos contra los datos del turno. Una corrección como máximo;
-    # si sigue mal (o no quedan pasos), se quitan los datos sin respaldo en vez de mostrarlos (CL-18).
+    # Guardrail de salida (PR C): IDs contra la base y precios/stock contra los datos del turno. Una corrección como
+    # máximo; si sigue mal, fallback (D-29): nunca se entrega una respuesta con datos sin respaldo (CL-18).
     def _guard_output(
         self, db: Session, messages: list[LLMMessage], reply: AssistantReply, user_text: str, state: _TurnState, emit: Callable[..., None]
     ) -> AssistantReply:
@@ -352,17 +352,12 @@ class ShoppingAgent:
         if check.problem is None:
             return reply
         log_event(logger, "guardrail_output", level=logging.WARNING, run_id=state.run_id, problem=check.problem, attempt=1)
-        try:
-            repaired, problem = self._final_call(messages, reply.model_dump_json(), check.problem, user_text, state, emit)
-        except _StopTurn:
-            repaired, problem = None, "sin pasos para corregir"
+        repaired, problem = self._final_call(messages, reply.model_dump_json(), check.problem, user_text, state, emit)
         if repaired is not None and (problem is None or problem == prompts.LANGUAGE_PROBLEM):
-            reply = repaired
-            check = guardrails.check_output(db, reply, allowed)
+            check = guardrails.check_output(db, repaired, allowed)
             if check.problem is None:
-                return reply
-        log_event(logger, "guardrail_sanitized", level=logging.WARNING, run_id=state.run_id, problem=check.problem)
-        return guardrails.sanitize(reply, check)
+                return repaired
+        raise _StopTurn("invalid_output", f"guardrail de salida: {check.problem or problem}")
 
     # Pide la respuesta final en JSON (structured output, sin tools); si hay un problema previo, pide corregirlo.
     def _final_call(
