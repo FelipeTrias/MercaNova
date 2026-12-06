@@ -31,7 +31,8 @@ consume.
   | 409 | `CONFLICT`, `INSUFFICIENT_STOCK`, `PRODUCT_INACTIVE`, `PREVIEW_OUTDATED` | Choca con el estado actual |
   | 410 | `PREVIEW_EXPIRED` | El token de confirmación venció |
   | 413 | `AUDIO_TOO_LARGE` | Audio por encima del límite |
-  | 422 | `VALIDATION_ERROR`, `AUDIO_UNINTELLIGIBLE` | Datos de entrada inválidos (Pydantic) o audio sin texto |
+  | 415 | `UNSUPPORTED_AUDIO_FORMAT` | Archivo que no es un audio soportado o no se puede decodificar |
+  | 422 | `VALIDATION_ERROR`, `AUDIO_UNINTELLIGIBLE`, `AUDIO_TOO_LONG` | Datos de entrada inválidos (Pydantic), audio sin voz o de más de 30 s |
   | 500 | `INTERNAL_ERROR` | Error inesperado (sin detalles internos) |
   | 503 | `SERVICE_UNAVAILABLE` | Ollama o Whisper no disponibles |
 
@@ -204,9 +205,12 @@ Son endpoints solo de Asistir: no cambian nada de Descubrir ni de Comprar.
 `{role, content, created_at, recommended_product_ids[]}`, en orden cronológico.
 
 ### `POST /api/voice/transcribe` → `TranscriptionOut`
-`multipart/form-data` con el campo `audio` (webm, ogg o wav; máximo 10 MB). Respuesta:
+`multipart/form-data` con el campo `audio` (webm, ogg, mp4 o wav; máximo 10 MB y 30 s). Respuesta:
 `{text, language, duration_seconds}`. El texto se manda después a `POST /api/chat` como una consulta normal.
-Errores: 413 `AUDIO_TOO_LARGE`, 422 `AUDIO_UNINTELLIGIBLE` (vacío o sin texto), 503 `SERVICE_UNAVAILABLE`.
+Transcribe faster-whisper (`small`, CPU, int8), cargado una sola vez por proceso (D-30).
+Errores (el `detail` está en español, listo para mostrar): 413 `AUDIO_TOO_LARGE`; 415 `UNSUPPORTED_AUDIO_FORMAT`
+(tipo no soportado o no se puede decodificar); 422 `AUDIO_TOO_LONG` (más de 30 s), `AUDIO_UNINTELLIGIBLE`
+(vacío, silencio o sin texto reconocible); 503 `SERVICE_UNAVAILABLE` (el modelo no se pudo cargar).
 
 ---
 

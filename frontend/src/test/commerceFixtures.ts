@@ -70,7 +70,7 @@ export function mockCommerceApi(route: Route) {
   const calls: Call[] = []
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost')
-    const call: Call = { method: init?.method ?? 'GET', path: url.pathname, body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null }
+    const call: Call = { method: init?.method ?? 'GET', path: url.pathname, body: typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null }
     calls.push(call)
     const answer = (await route(call)) ?? defaults(call)
     return new Response(answer.raw ?? JSON.stringify(answer.body), { status: answer.status })

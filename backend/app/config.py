@@ -26,8 +26,12 @@ class Settings(BaseSettings):
     llm_max_attempts: int = Field(default=3, ge=1, le=5)
     llm_max_output_tokens: int = Field(default=400, ge=64, le=4000)
 
-    # Voz
+    # Voz (D-30)
     whisper_model: str = "small"
+    whisper_device: str = "cpu"
+    whisper_compute_type: str = "int8"
+    whisper_cache_dir: str = "./var/whisper"
+    whisper_preload: bool = True
 
     # Persistencia
     database_url: str = "sqlite:///./var/mercanova.db"

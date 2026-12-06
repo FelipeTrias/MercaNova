@@ -1,7 +1,7 @@
 # MercaNova: todo se levanta con `docker compose up --build`.
 # Las variables se leen de .env (copiar desde .env.example). Ver README.md.
 
-# Nombre fijo: los volúmenes se llaman siempre mercanova_backend-data y mercanova_ollama-models,
+# Nombre fijo: los volúmenes se llaman siempre mercanova_backend-data, mercanova_ollama-models y mercanova_whisper-models,
 # sin importar el nombre de la carpeta donde se clonó el repo.
 name: mercanova
 
@@ -48,8 +48,10 @@ services:
       DATABASE_URL: sqlite:////app/var/mercanova.db
       CHROMA_PATH: /app/var/chroma
       DATASET_PATH: /app/data/MercaNova_dataset_obligatorio_2.xlsx
+      WHISPER_CACHE_DIR: /models/whisper
     volumes:
       - backend-data:/app/var
+      - whisper-models:/models/whisper   # el modelo de voz se baja una vez (D-30)
       - ./data:/app/data:ro
     ports:
       - "8000:8000"
@@ -75,3 +77,4 @@ services:
 volumes:
   ollama-models:
   backend-data:
+  whisper-models:
