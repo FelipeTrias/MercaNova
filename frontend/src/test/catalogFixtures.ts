@@ -66,6 +66,7 @@ export function mockApi(route: Route) {
       '/api/health': { status: 'ok', app: 'MercaNova', version: '0.1.0', llm_provider: 'ollama' },
       '/api/categories': categories,
       '/api/brands': brands,
+      '/api/cart': { session_id: 's', items: [], total_items: 0, total: 0, currency: 'USD' },
     }
     const answer = route(url) ?? (url.pathname in defaults ? { status: 200, body: defaults[url.pathname] } : { status: 404, body: { detail: 'No existe', code: 'NOT_FOUND', data: null } })
     return new Response(JSON.stringify(answer.body), { status: answer.status })

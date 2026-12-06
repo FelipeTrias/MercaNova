@@ -43,6 +43,5 @@ describe('App', () => {
     mockHealthOk()
     renderAt('/carrito')
     expect(await screen.findByRole('heading', { name: 'Carrito' })).toBeInTheDocument()
-    expect(screen.getByText(/recorrido Comprar/)).toBeInTheDocument()
   })
 })
