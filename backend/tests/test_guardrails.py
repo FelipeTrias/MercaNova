@@ -186,3 +186,17 @@ def test_producto_inactivo_recomendado_se_reintenta(db_session: Session) -> None
 )
 def test_parse_amount(raw: str, value: float) -> None:
     assert guardrails.parse_amount(raw) == value
+
+
+def test_los_ids_de_producto_no_cuentan_como_presupuesto() -> None:
+    # Con "MN-HEA-0001" en el mensaje, "0001" no puede habilitar un precio inventado de US$ 1.
+    assert guardrails.numbers_in("¿Cuánto salen los MN-HEA-0001? Tengo 200 dólares") == {200.0}
+
+
+@pytest.mark.parametrize(
+    ("key", "is_amount"),
+    [("current_price", True), ("list_price", True), ("subtotal", True), ("total_usd", True), ("price_updated_at", False), ("discount_percent", False), ("warranty_months", False)],
+)
+def test_solo_los_campos_de_dinero_son_montos(key: str, is_amount: bool) -> None:
+    # Un precio del mensaje se acepta contra estos campos, no contra una fecha, un stock o una garantía.
+    assert bool(guardrails.AMOUNT_KEY_PATTERN.search(key)) is is_amount

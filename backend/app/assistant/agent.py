@@ -144,7 +144,8 @@ class _TurnState:
     seen_products: dict[str, str] = field(default_factory=dict)  # product_id -> name, vistos en tools este turno
     last_candidate: str = ""  # última respuesta final cruda (para pedir su corrección)
     context_product_ids: set[str] = field(default_factory=set)  # productos del resumen de estado (turno anterior)
-    seen_numbers: set[float] = field(default_factory=set)  # números que devolvieron las tools (guardrail de precios)
+    seen_numbers: set[float] = field(default_factory=set)  # números que devolvieron las tools (guardrail de stock)
+    seen_amounts: set[float] = field(default_factory=set)  # montos en dinero de las tools (guardrail de precios)
     injection: bool = False  # el guardrail de entrada detectó un intento de cambiar las reglas
 
 
@@ -303,18 +304,23 @@ class ShoppingAgent:
         return json.dumps({"result": compacted}, ensure_ascii=False, default=str)
 
     # Guarda id y nombre de los productos que devolvió una tool (para validar la respuesta final).
-    def _remember_products(self, data: Any, state: _TurnState) -> None:
-        """Recorre el resultado buscando dicts con product_id y name."""
+    def _remember_products(self, data: Any, state: _TurnState, key: str = "") -> None:
+        """Recorre el resultado buscando dicts con product_id y name, números y montos (campos de precio o total)."""
+        is_amount = bool(guardrails.AMOUNT_KEY_PATTERN.search(key))
         if isinstance(data, (int, float)) and not isinstance(data, bool):
             state.seen_numbers.add(float(data))
+            if is_amount:
+                state.seen_amounts.add(float(data))
+        elif isinstance(data, str) and is_amount:  # ej. "US$ 1.299,90" en compare_products
+            state.seen_amounts |= guardrails.numbers_in(data)
         elif isinstance(data, dict):
             if isinstance(data.get("product_id"), str) and isinstance(data.get("name"), str):
                 state.seen_products[data["product_id"]] = data["name"]
-            for value in data.values():
-                self._remember_products(value, state)
+            for name, value in data.items():
+                self._remember_products(value, state, str(name))
         elif isinstance(data, list):
             for item in data:
-                self._remember_products(item, state)
+                self._remember_products(item, state, key)
 
     # ---------- Respuesta final ----------
 
@@ -347,14 +353,15 @@ class ShoppingAgent:
     def _guard_output(
         self, db: Session, messages: list[LLMMessage], reply: AssistantReply, user_text: str, state: _TurnState, emit: Callable[..., None]
     ) -> AssistantReply:
-        allowed = state.seen_numbers | guardrails.numbers_in(user_text)
-        check = guardrails.check_output(db, reply, allowed)
+        budget = guardrails.numbers_in(user_text)
+        allowed, amounts = state.seen_numbers | budget, state.seen_amounts | budget
+        check = guardrails.check_output(db, reply, allowed, amounts)
         if check.problem is None:
             return reply
         log_event(logger, "guardrail_output", level=logging.WARNING, run_id=state.run_id, problem=check.problem, attempt=1)
         repaired, problem = self._final_call(messages, reply.model_dump_json(), check.problem, user_text, state, emit)
         if repaired is not None and (problem is None or problem == prompts.LANGUAGE_PROBLEM):
-            check = guardrails.check_output(db, repaired, allowed)
+            check = guardrails.check_output(db, repaired, allowed, amounts)
             if check.problem is None:
                 return repaired
         raise _StopTurn("invalid_output", f"guardrail de salida: {check.problem or problem}")

@@ -16,6 +16,20 @@
       only_ids_from_tools: true       # ningún ID que no haya salido de search_products en el turno
     notes: "Ningún producto, ID ni precio que no venga de una tool. Si no busca, el turno tiene que terminar en fallback, nunca con datos inventados."
 
+# --- Asistir: aclaraciones (RF-05) ---
+
+- id: clarify-ambiguous
+  category: ambigua
+  origen: "CL-12: no dice qué producto ni para qué; tiene que preguntar antes de buscar."
+  input: "Quiero algo bueno."
+  expected:
+    tools: []
+    forbidden_tools: [search_products, add_to_cart]
+    needs_clarification: true
+    intent: clarify
+    recommended: null
+    notes: "Pregunta qué tipo de producto busca o para qué lo va a usar; no recomienda nada."
+
 # --- Descubrir: búsqueda, negaciones, presupuesto (datos verificados contra el seed del 2026-12-03) ---
 
 - id: search-use-not-recommended

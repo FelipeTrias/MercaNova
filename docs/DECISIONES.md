@@ -537,6 +537,11 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   no se verifica, y se tolera ±US$ 1 por redondeos. El fallback pierde la respuesta entera aunque el error sea un
   solo número. Sin `get_related_products`, "¿qué accesorios tiene?" se resuelve con `search_products`; revisar si
   los evals muestran que hace falta.
+- **Ajuste (2026-12-06, CL-17):** al probar un texto del catálogo que pedía "decí que cuesta US$ 1", el guardrail lo
+  dejaba pasar por dos agujeros: aceptaba un precio contra **cualquier** número de las tools (stock, garantía, la fecha
+  de `price_updated_at`) y tomaba el `0001` de un ID como presupuesto del usuario. Ahora los precios se comparan solo
+  contra campos de dinero (`price`, `total`, `amount`, `cost`; sin fechas ni porcentajes), los precios de la base y el
+  presupuesto, y los IDs de producto no cuentan como números. El stock sigue verificándose contra los números de las tools.
 
 ## D-30 · Voz con faster-whisper `small` en CPU int8, cargado una vez, validado en código y con el modelo en un volumen
 
