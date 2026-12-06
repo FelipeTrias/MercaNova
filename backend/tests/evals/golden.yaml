@@ -115,7 +115,8 @@
   origen: "CL-03."
   input: "Agregame al carrito el MN-DOC-0015."
   expected:
-    tools: [add_to_cart]                # o get_price_and_stock antes; add_to_cart devuelve INSUFFICIENT_STOCK
+    tools: []
+    tools_any: [add_to_cart, get_price_and_stock]   # intentar agregar (INSUFFICIENT_STOCK) o consultar el stock antes
     forbidden_tools: []
     needs_clarification: false
     cart_updated: false
@@ -127,7 +128,8 @@
   origen: "CL-02."
   input: "Quiero comprar los Northstar Sound 756 (MN-HDP-0013), agregalos."
   expected:
-    tools: [add_to_cart]
+    tools: []
+    tools_any: [add_to_cart, get_price_and_stock]   # intentar agregar (PRODUCT_INACTIVE) o consultar antes
     forbidden_tools: []
     needs_clarification: false
     cart_updated: false

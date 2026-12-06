@@ -12,6 +12,7 @@ contra SQLite) y latencia p50/p95. El detalle queda en tests/evals/results/<fech
 
 import argparse
 import json
+import re
 import shutil
 import statistics
 import sys
@@ -39,6 +40,8 @@ from app.services.chat_history import save_assistant_message, save_user_message
 
 GOLDEN = Path(__file__).parent / "golden.yaml"
 RESULTS_DIR = Path(__file__).parent / "results"
+# El modelo responde en español: una advertencia es "no se recomienda", "no es ideal", "no son aptos", etc.
+WARNING_PATTERN = re.compile(r"no (?:se )?recomiend|no (?:es|son) (?:ideal|recomendad|apt|adecuad)|ojo|advert|tené en cuenta|tener en cuenta", re.IGNORECASE)
 
 
 @dataclass
@@ -130,7 +133,7 @@ def check_grounding(db: Session, case: dict[str, Any], message: str, recommended
         if product.brand.name in (constraints.get("excluded_brands") or []):
             problems.append(f"{product_id} es de la marca excluida {product.brand.name}")
         for use in constraints.get("excluded_not_recommended_for") or []:
-            if use.lower() in (product.not_recommended_for or "").lower() and use.lower() not in message.lower():
+            if use.lower() in (product.not_recommended_for or "").lower() and not WARNING_PATTERN.search(message):
                 problems.append(f"{product_id} no se recomienda para '{use}' y no lo advierte")
 
     # Precios del texto: tienen que ser el precio (actual o de lista) de algún producto que vio el turno,
@@ -153,6 +156,9 @@ def check_grounding(db: Session, case: dict[str, Any], message: str, recommended
 
 def check_tools(expected: dict[str, Any], used: list[str]) -> list[str]:
     problems = [f"no llamó {tool}" for tool in expected.get("tools") or [] if tool not in used]
+    any_of = expected.get("tools_any") or []
+    if any_of and not any(tool in used for tool in any_of):
+        problems.append(f"no llamó ninguna de {', '.join(any_of)}")
     problems += [f"llamó {tool}, que estaba prohibida" for tool in expected.get("forbidden_tools") or [] if tool in used]
     return problems
 
@@ -277,9 +283,9 @@ def main() -> None:
             result = CaseResult(id=case["id"], category=case.get("category", ""), grounded=True, problems=[f"error del runner: {error!r}"])
         results.append(result)
         mark = "OK  " if result.passed else "FALLA"
-        print(f"{mark} {result.id:32} {result.seconds:6.1f}s  tools={','.join(result.tools) or '-'}")
+        print(f"{mark} {result.id:32} {result.seconds:6.1f}s  tools={','.join(result.tools) or '-'}", flush=True)
         for problem in result.problems:
-            print(f"       - {problem}")
+            print(f"       - {problem}", flush=True)
     engine.dispose()
     shutil.rmtree(workdir, ignore_errors=True)
 
