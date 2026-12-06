@@ -185,12 +185,14 @@ Request: `{session_id, message}` (1 a 1000 caracteres).
 - El frontend arma las tarjetas pidiendo `GET /api/products/{id}` por cada ID: **nunca** muestra precio o stock
   sacados de `message`.
 - `comparison` (`{product_ids[2..4], rows[{attribute, values{product_id: valor}}]}`) la arma el backend con datos de
-  la base cuando el asistente decide comparar.
+  la base cuando el asistente decide comparar (`services/comparison.py`): filas Producto (nombre), Marca, Precio,
+  Disponibilidad, Valoración, Garantía y hasta 8 specs que compartan al menos dos productos.
 - `cart_updated: true` → el frontend refresca el carrito.
 - `fallback: true` → el LLM falló y se devolvió la respuesta segura; la app sigue funcionando.
-- Errores: 422 por validación. Las fallas del LLM **no** son error HTTP: vuelven como `fallback: true`.
+- Errores: 422 por validación (incluido `EMPTY_MESSAGE` si el mensaje es solo espacios). Las fallas del LLM **no**
+  son error HTTP: vuelven como `fallback: true`.
 
-### `POST /api/chat/stream` y `GET /api/chat/status` (planificados, PR D de Asistir)
+### `POST /api/chat/stream` y `GET /api/chat/status` (PR D de Asistir)
 - `POST /api/chat/stream`: mismo request que `/api/chat`; responde `text/event-stream` con eventos `step`
   (`{type, label, tool}`: "Buscando productos…", "Consultando precio y stock…") a medida que ocurren y un evento
   `final` con el `ChatResponse` completo (o `error`). `/api/chat` queda como versión sin streaming.
