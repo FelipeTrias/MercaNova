@@ -43,7 +43,7 @@ Recorridos: **D** = Descubrir · **A** = Asistir · **C** = Comprar · **Base** 
 | # | Recorrido | Caso | Comportamiento esperado | Dónde se maneja | Test | Estado |
 |---|---|---|---|---|---|---|
 | CL-22 | A | Audio vacío, muy corto o ininteligible | 422: "No se entendió el audio, probá de nuevo o escribí tu consulta". No se envía nada al chat. | `api/voice.py` | `test_api_voice.py` | Pendiente |
-| CL-23 | A | Permiso de micrófono denegado o navegador sin `MediaRecorder` | Mensaje claro en la UI y el botón de micrófono queda deshabilitado; el chat por texto sigue funcionando. | componente de voz | `VoiceButton.test.tsx` | Pendiente |
+| CL-23 | A | Permiso de micrófono denegado o navegador sin `MediaRecorder` | Mensaje claro en la UI; el chat por texto sigue funcionando. Audio vacío, sin voz, de más de 30 s o en formato no soportado: el backend responde 422/415 con mensaje en español (D-30). | `chat/VoiceButton.tsx`, `services/voice.py` | `VoiceButton.test.tsx`, `test_api_voice.py` | Hecho |
 | CL-24 | A | Audio demasiado grande | 413 con mensaje claro (límite en nginx y en el backend). | `nginx.conf` (`client_max_body_size`), `api/voice.py` | `test_api_voice.py` | Pendiente |
 | CL-26 | Base | Excel ausente, ilegible o con datos inválidos al arrancar | El backend no arranca con datos a medias: error en español que dice qué hoja, fila o columna falla y cómo resolverlo. Si la base ya tenía el catálogo, el seed se saltea. | `seed/loader.py`, `seed/seed.py` | `test_loader.py`, `test_seed.py` | Cubierto |
 | CL-25 | Base | Backend no disponible | El frontend muestra "No se pudo conectar con el servidor" en lugar de romperse. | `frontend/src/api/client.ts` | `frontend/src/App.test.tsx` | Cubierto |

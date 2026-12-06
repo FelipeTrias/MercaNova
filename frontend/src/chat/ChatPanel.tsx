@@ -1,6 +1,7 @@
 // Panel del asistente (recorrido Asistir), siempre visible al costado de cada pantalla.
 // El texto lo escribe el modelo; tarjetas, precios, stock y comparaciones salen de la API.
 // El asistente puede agregar al carrito (D-12) pero nunca comprar: la compra exige el modal del checkout.
+// La consulta también puede ser por voz: el texto transcripto se manda igual que uno escrito (RF-08, D-30).
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { getChatHistory, getChatStatus, streamChat } from '../api/chat'
@@ -9,6 +10,7 @@ import { MAX_CHAT_MESSAGE_CHARS, type ChatResponse } from '../api/types'
 import { useCart } from '../cart/CartContext'
 import { useApi } from '../hooks/useApi'
 import { ChatBubble, type ChatEntry } from './ChatBubbles'
+import { VoiceButton } from './VoiceButton'
 
 const SUGGESTIONS = ['Busco auriculares para videollamadas', 'Un monitor para trabajar, hasta 300 dólares', '¿Qué tengo en el carrito?']
 
@@ -149,6 +151,7 @@ export function ChatPanel() {
           placeholder="Escribí tu consulta…"
           className="min-h-10 flex-1 resize-none rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 focus:outline-none"
         />
+        <VoiceButton disabled={busy} onTranscript={(text) => void send(text)} onError={setError} />
         <button
           type="submit"
           disabled={busy || draft.trim() === ''}

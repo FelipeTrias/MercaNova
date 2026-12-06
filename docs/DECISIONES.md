@@ -537,3 +537,29 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   no se verifica, y se tolera ±US$ 1 por redondeos. El fallback pierde la respuesta entera aunque el error sea un
   solo número. Sin `get_related_products`, "¿qué accesorios tiene?" se resuelve con `search_products`; revisar si
   los evals muestran que hace falta.
+
+## D-30 · Voz con faster-whisper `small` en CPU int8, cargado una vez, validado en código y con el modelo en un volumen
+
+- **Fecha:** 2026-12-06 · **Estado:** Vigente · **Relacionado:** RF-08, CL-23, `services/voice.py`, `api/voice.py`,
+  `chat/VoiceButton.tsx`, `backend/Dockerfile`, `docker-compose.yml`
+- **Problema:** la letra pide consultas por voz. Hay que transcribir en local (sin servicios pagos), en una máquina
+  sin GPU garantizada, sin que cada pedido tarde por cargar el modelo ni que cada `docker compose up` lo vuelva a
+  bajar, y con errores claros cuando el audio no sirve.
+- **Alternativas:** (a) Web Speech API del navegador: sin backend, pero solo anda bien en Chrome y manda el audio a
+  servidores de terceros; (b) Whisper de OpenAI (`openai-whisper`): necesita PyTorch, imagen mucho más pesada y lento
+  en CPU; (c) faster-whisper (CTranslate2) con el modelo `small` cuantizado a int8 en CPU, cargado una sola vez por
+  proceso; (d) igual que (c) pero con `medium`.
+- **Decisión:** (c). El modelo se carga de forma diferida y thread-safe (`WhisperSpeechToText`, instancia única con
+  `lru_cache`) y se precarga en segundo plano al arrancar (`WHISPER_PRELOAD`). Antes de transcribir se valida en código:
+  tamaño (10 MB → 413), tipo y decodificación (415), duración (más de 30 s → 422 `AUDIO_TOO_LONG`) y silencio o
+  texto vacío (422 `AUDIO_UNINTELLIGIBLE`), con mensajes en español. En el frontend `MediaRecorder` graba en el formato
+  que soporte el navegador (webm/ogg/mp4), corta sola a los 29,5 s y el texto entra al chat como un mensaje escrito
+  (pasa por los mismos guardrails, D-29). En Docker: `ffmpeg` en la imagen y el modelo en el volumen `whisper-models`.
+- **Justificación:** corre local y gratis como pide la letra; `small` int8 transcribe bien español rioplatense con
+  ~0,5 GB de RAM y unos segundos por consulta corta en CPU; cargarlo una vez evita pagar la carga en cada pedido;
+  validar antes de transcribir ahorra CPU y da errores entendibles. PyAV quedó fijado a `<16` porque faster-whisper
+  1.2.1 usa un argumento (`metadata_errors`) que PyAV 16+ ya no acepta.
+- **Trade-offs:** la primera vez hay que bajar el modelo (~480 MB) y sin red el endpoint responde 503 hasta que esté
+  en el volumen; `small` se equivoca más que `medium` con ruido o nombres de marcas; el audio se procesa entero en un
+  pedido (sin streaming). Revisar si se agrega GPU (pasar a `cuda`/`float16`) o si los errores de transcripción de
+  marcas afectan las búsquedas.
