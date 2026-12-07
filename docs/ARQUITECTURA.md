@@ -83,7 +83,7 @@ sequenceDiagram
 
 | Mecanismo | Cómo | Dónde | Por qué |
 |---|---|---|---|
-| Contexto mínimo | System prompt corto + resumen de los productos mostrados + últimos `CHAT_HISTORY_TURNS` (3) turnos, solo texto + mensaje actual. Resultados de tools compactados según `ToolSpec.model_fields` y red de seguridad (listas a 5, textos a 300, 3000 caracteres) | `context.py`, `chat_history.py` | En CPU cada token cuesta (D-22) |
+| Contexto mínimo | System prompt corto + resumen de los productos mostrados + últimos `CHAT_HISTORY_TURNS` (3) turnos, solo texto + mensaje actual. Resultados compactados según `ToolSpec.model_fields` (listas a 5, textos a 300, 3000 caracteres). La ficha individual conserva más especificaciones si entran en el tope total. | `context.py`, `chat_history.py` | D-22, D-33 |
 | Permisos por rol | El modelo solo recibe los schemas del rol `customer`; `execute` vuelve a verificar el rol | `tools/base.py` | Mínimo privilegio (D-12): nunca tools de administración ni de órdenes |
 | Validación de argumentos | Pydantic estricto (`extra="forbid"`) antes de ejecutar | `tools/base.py` | El modelo inventa categorías o tipos (D-20) |
 | Errores de tools | Vuelven al modelo como `{"error", "code"}` para que los explique | `tools/base.py`, `agent.py` | No inventar el dato que faltó (D-19) |
@@ -110,11 +110,11 @@ lista, registra exactamente esa (así los tests del agente usan tools falsas).
 
 | Tool | Para qué | Service | Módulo (recorrido) | Estado |
 |---|---|---|---|---|
-| `search_products` | Búsqueda híbrida: filtros SQL (categoría, marca, marcas excluidas, precio, activo, stock) + similitud en Chroma, top 5, con usos recomendados y no recomendados. Si la consulta nombra una sola categoría, filtra por ella; `sort` ordena por precio para "los más baratos" (D-31). Si la categoría o la marca no existen, devuelve los nombres válidos. | `services/search.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
-| `get_product_details` | Ficha de un producto: specs, features, garantía, devolución, usos, precio y disponibilidad actuales. | `services/catalog.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
+| `search_products` | Búsqueda con filtros de categoría, marca, precio, activo y stock. Si no se identificó categoría, exige coincidencia literal de los términos de producto antes de ordenar (D-37). Devuelve hasta cinco productos. `for_air_travel` y `recommended_use` filtran por la ficha. `sort` permite ordenar por precio (D-31). Con presupuesto, ordena por cercanía a `target_price` o al tope (D-35 y D-36). | `services/search.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
+| `get_product_details` | Ficha de un producto con especificaciones, características, garantía, devolución, usos, precio y disponibilidad actuales. El chat lee de esta tool las respuestas directas de multipoint y cancelación activa (D-33). | `services/catalog.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
 | `compare_products` | Marca, precio y stock actuales, valoración, garantía y hasta 5 specs en común de 2 a 4 productos. | `services/comparison.py` | `tools/compare_tools.py` (Asistir) | Implementada (solo lectura) |
 | `get_related_products` | Alternativas, accesorios y comprados juntos. | — | — | Fuera del alcance (D-29) |
-| `get_price_and_stock` | Precio actual, de lista, disponible total y estado, leídos de SQLite en ese momento; `stock_verified=false` si el stock no se pudo leer; avisa si el producto está inactivo. | `services/inventory.py` | `tools/commerce_tools.py` (Comprar) | Implementada (solo lectura) |
+| `get_price_and_stock` | Precio actual, de lista, disponible total y estado. Para preguntas directas consulta internamente el disponible por depósito (D-33) o lista los depósitos con retiro habilitado y stock (D-34). Devuelve `stock_verified=false` si falla la lectura y avisa si el producto está inactivo. | `services/inventory.py` | `tools/commerce_tools.py` (Comprar) | Implementada (solo lectura) |
 | `add_to_cart` | Suma unidades (1–20) al carrito de la sesión validando activo y stock (D-28); devuelve el carrito resumido. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Implementada (escribe, nunca se reintenta) |
 | `view_cart` | Carrito de la sesión con cantidades, precios actuales y total. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Implementada (solo lectura) |
 
