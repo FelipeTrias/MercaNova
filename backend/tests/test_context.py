@@ -39,6 +39,17 @@ def test_recorta_textos_largos_aunque_la_tool_no_declare_campos() -> None:
     assert result["product"]["description"].endswith("…")
 
 
+def test_ficha_individual_conserva_multipoint_si_cabe_en_el_contexto() -> None:
+    specs = [*PRODUCT["specs"] * 5, {"group": "Connectivity", "name": "Multipoint", "value": "No"}]
+    detail = {**PRODUCT, "specs": specs}
+    fields = frozenset({"product_id", "name", "specs", "value"})
+
+    result = compact_tool_result(detail, fields, keep_specs=True)
+
+    assert result["specs"][-1] == {"name": "Multipoint", "value": "No"}
+    assert "specs_total" not in result
+
+
 def test_respeta_el_tope_total_de_caracteres() -> None:
     huge = {"products": [{"product_id": f"MN-HEA-{i:04d}", "text": "x" * 290, "more": "y" * 290} for i in range(5)] * 3}
 

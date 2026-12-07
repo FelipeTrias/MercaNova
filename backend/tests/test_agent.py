@@ -13,6 +13,7 @@ from app.assistant.agent import TOOL_PHASE_MAX_OUTPUT_TOKENS, AgentConfig, Agent
 from app.assistant.llm_client import LLMError, LLMResponse
 from app.assistant.tools import build_registry
 from app.assistant.tools.base import ToolContext, ToolSpec
+from app.assistant.tools.commerce_tools import AddToCartArgs
 from app.errors import ConflictError
 from app.services.chat_history import recent_messages
 from tests.factories import make_product
@@ -185,7 +186,7 @@ def test_el_modelo_solo_ve_tools_de_cliente(db_session: Session) -> None:
 
     names = [tool["function"]["name"] for tool in llm.calls[0]["tools"]]
     assert "update_price_admin" not in names
-    assert set(names) == {"search_products", "get_price_and_stock", "add_to_cart"}
+    assert set(names) == {"search_products", "get_price_and_stock"}
 
 
 # ---------- Errores de tools: vuelven al modelo ----------
@@ -234,24 +235,29 @@ def test_tool_de_solo_lectura_se_reintenta_ante_error_transitorio(db_session: Se
 def test_tool_que_modifica_estado_nunca_se_reintenta(db_session: Session) -> None:
     calls = {"n": 0}
 
-    def flaky_add(args: IdArgs, ctx: ToolContext) -> dict[str, Any]:
+    def flaky_add(args: AddToCartArgs, ctx: ToolContext) -> dict[str, Any]:
         calls["n"] += 1
         raise RuntimeError("database is locked")
 
-    spec = ToolSpec(name="add_to_cart", description=ADD.description, args_model=IdArgs, handler=flaky_add, read_only=False)
-    agent, llm = _agent([FakeLLM.tool_call("add_to_cart", {"product_id": "MN-HEA-0003"}), FakeLLM.final(_reply(message="No pude agregarlo."))], tools=[spec])
+    spec = ToolSpec(name="add_to_cart", description=ADD.description, args_model=AddToCartArgs, handler=flaky_add, read_only=False)
+    agent, llm = _agent([], tools=[spec])
 
-    result = agent.run_turn(db_session, SESSION, "Agregalo al carrito")
+    result = agent.run_turn(db_session, SESSION, "Agregá MN-HEA-0003 al carrito")
 
     assert calls["n"] == 1
-    assert _tool_messages(llm, 1)[0]["code"] == "TOOL_INTERNAL_ERROR"
+    assert not llm.calls
     assert not result.cart_updated
+    assert "Revisá el carrito" in result.message
 
 
-def test_add_to_cart_exitoso_marca_cart_updated(db_session: Session) -> None:
-    agent, _ = _agent([FakeLLM.tool_call("add_to_cart", {"product_id": "MN-HEA-0003"}), FakeLLM.final(_reply(message="Listo, lo agregué al carrito."))])
+@pytest.mark.parametrize("message", ["¿Cómo agrego el Aether al carrito?", "Incluí el Aether Calm ANC"])
+def test_modelo_no_puede_agregar_sin_un_pedido_explicito(db_session: Session, message: str) -> None:
+    agent, _ = _agent([FakeLLM.tool_call("add_to_cart", {"product_id": "MN-HEA-0003"})])
 
-    assert agent.run_turn(db_session, SESSION, "Agregá el Aether al carrito").cart_updated
+    result = agent.run_turn(db_session, SESSION, message)
+
+    assert not result.cart_updated
+    assert "No se modificó el carrito" in result.message
 
 
 # ---------- Stop conditions y fallback ----------
@@ -435,12 +441,12 @@ def test_el_segundo_turno_lleva_historial_y_resumen_de_productos(db_session: Ses
     agent, llm = _agent([FakeLLM.tool_call("search_products", {"query": "headphones"}), FakeLLM.final(RECOMMEND), FakeLLM.final(_reply(message="Listo."))])
     agent.run_turn(db_session, SESSION, NEED)
 
-    agent.run_turn(db_session, SESSION, "Agregame el primero")
+    agent.run_turn(db_session, SESSION, "¿Cuánto cuesta el primero?")
 
     second_turn = llm.calls[2]["messages"]
     assert "1) MN-HEA-0003 — Aether Calm ANC" in second_turn[1].content
     assert [m.role for m in second_turn[2:]] == ["user", "assistant", "user"]
-    assert second_turn[-1].content == "Agregame el primero"
+    assert second_turn[-1].content == "¿Cuánto cuesta el primero?"
 
 
 def test_emite_eventos_de_progreso_en_orden(db_session: Session) -> None:

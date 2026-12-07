@@ -83,8 +83,9 @@ sequenceDiagram
 
 | Mecanismo | Cómo | Dónde | Por qué |
 |---|---|---|---|
-| Contexto mínimo | System prompt corto + resumen de los productos mostrados + últimos `CHAT_HISTORY_TURNS` (3) turnos, solo texto + mensaje actual. Resultados de tools compactados según `ToolSpec.model_fields` y red de seguridad (listas a 5, textos a 300, 3000 caracteres) | `context.py`, `chat_history.py` | En CPU cada token cuesta (D-22) |
-| Permisos por rol | El modelo solo recibe los schemas del rol `customer`; `execute` vuelve a verificar el rol | `tools/base.py` | Mínimo privilegio (D-12): nunca tools de administración ni de órdenes |
+| Contexto mínimo | System prompt corto + resumen de los productos mostrados + últimos `CHAT_HISTORY_TURNS` (3) turnos, solo texto + mensaje actual. Resultados compactados según `ToolSpec.model_fields` (listas a 5, textos a 300, 3000 caracteres). La ficha individual conserva más especificaciones si entran en el tope total. | `context.py`, `chat_history.py` | D-22, D-33 |
+| Permisos por rol | El modelo recibe los schemas de consulta del rol `customer`. El registro comprueba el rol en cada ejecución. | `tools/base.py`, `tools/__init__.py` | Mínimo privilegio (D-12, D-41) |
+| Agregado al carrito | El agente resuelve un pedido explícito por nombre, SKU o referencia inequívoca, llama una vez a `add_to_cart` y confirma el resultado. La aclaración inmediata conserva la cantidad y el orden de las opciones. Los nombres aproximados requieren confirmación. | `cart_requests.py`, `agent.py` | Vincula la escritura con el pedido del cliente (D-41) |
 | Validación de argumentos | Pydantic estricto (`extra="forbid"`) antes de ejecutar | `tools/base.py` | El modelo inventa categorías o tipos (D-20) |
 | Errores de tools | Vuelven al modelo como `{"error", "code"}` para que los explique | `tools/base.py`, `agent.py` | No inventar el dato que faltó (D-19) |
 | Retry de tools | Hasta 3 intentos ante `TOOL_INTERNAL_ERROR`/`SERVICE_UNAVAILABLE`, **solo** si `read_only=True` | `agent.py` | Nunca duplicar un `add_to_cart` |
@@ -110,12 +111,12 @@ lista, registra exactamente esa (así los tests del agente usan tools falsas).
 
 | Tool | Para qué | Service | Módulo (recorrido) | Estado |
 |---|---|---|---|---|
-| `search_products` | Búsqueda híbrida: filtros SQL (categoría, marca, marcas excluidas, precio, activo, stock) + similitud en Chroma, top 5, con usos recomendados y no recomendados. Si la consulta nombra una sola categoría, filtra por ella; `sort` ordena por precio para "los más baratos" (D-31). Si la categoría o la marca no existen, devuelve los nombres válidos. | `services/search.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
-| `get_product_details` | Ficha de un producto: specs, features, garantía, devolución, usos, precio y disponibilidad actuales. | `services/catalog.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
+| `search_products` | Búsqueda con filtros de categoría, marca, precio, activo y stock. Si no se identificó categoría, exige coincidencia literal de los términos de producto antes de ordenar (D-37). Devuelve hasta cinco productos. `for_air_travel` y `recommended_use` filtran por la ficha. `sort` permite ordenar por precio (D-31). Con presupuesto, ordena por cercanía a `target_price` o al tope (D-35 y D-36). | `services/search.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
+| `get_product_details` | Ficha de un producto con especificaciones, características, garantía, devolución, usos, precio y disponibilidad actuales. El chat lee de esta tool las respuestas directas de multipoint y cancelación activa (D-33). | `services/catalog.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
 | `compare_products` | Marca, precio y stock actuales, valoración, garantía y hasta 5 specs en común de 2 a 4 productos. | `services/comparison.py` | `tools/compare_tools.py` (Asistir) | Implementada (solo lectura) |
 | `get_related_products` | Alternativas, accesorios y comprados juntos. | — | — | Fuera del alcance (D-29) |
-| `get_price_and_stock` | Precio actual, de lista, disponible total y estado, leídos de SQLite en ese momento; `stock_verified=false` si el stock no se pudo leer; avisa si el producto está inactivo. | `services/inventory.py` | `tools/commerce_tools.py` (Comprar) | Implementada (solo lectura) |
-| `add_to_cart` | Suma unidades (1–20) al carrito de la sesión validando activo y stock (D-28); devuelve el carrito resumido. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Implementada (escribe, nunca se reintenta) |
+| `get_price_and_stock` | Precio actual, de lista, disponible total y estado. Para preguntas directas consulta internamente el disponible por depósito (D-33) o lista los depósitos con retiro habilitado y stock (D-34). Devuelve `stock_verified=false` si falla la lectura y avisa si el producto está inactivo. | `services/inventory.py` | `tools/commerce_tools.py` (Comprar) | Implementada (solo lectura) |
+| `add_to_cart` | Suma unidades (1–20) al carrito de la sesión validando activo y stock (D-28). El agente la invoca desde el flujo de agregado explícito (D-41). | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Implementada (una ejecución por turno de agregado) |
 | `view_cart` | Carrito de la sesión con cantidades, precios actuales y total. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Implementada (solo lectura) |
 
 ## RAG del catálogo (Descubrir)
@@ -148,16 +149,16 @@ multilingüe y tolera consultas en español, pero el orden por palabras (fallbac
 
 | Componente | Responsabilidad | Estado |
 |---|---|---|
-| `frontend` | UI: catálogo, chat con micrófono, carrito, checkout, órdenes. Proxy de `/api`. | Base común: `Layout`, rutas, `types.ts`, `session.ts`; pantallas (planificado) |
-| `backend/app/api` | Routers HTTP: validan entrada y delegan en services. Formato común de errores. | Base común: `/api/health`, `errors.py`; catálogo (`/api/products`, `/api/categories`, `/api/brands`, `/api/warehouses`, Descubrir); resto (planificado) |
+| `frontend` | UI: catálogo, chat con micrófono, carrito, checkout, órdenes. Proxy de `/api`. | Implementado (los tres recorridos) |
+| `backend/app/api` | Routers HTTP: validan entrada y delegan en services. Formato común de errores. | Implementado: health, catálogo, carrito, checkout, órdenes, chat (`/api/chat` y `/api/chat/stream`) y voz |
 | `backend/app/schemas` | Contrato de la API (ver `docs/API.md`). | Base común |
-| `backend/app/services` | Lógica de negocio: catálogo, búsqueda, carrito, checkout, órdenes, inventario. | `stock_rules.py`, `catalog.py` y `search.py` (Descubrir); resto (planificado) |
+| `backend/app/services` | Lógica de negocio: catálogo, búsqueda, carrito, checkout, órdenes, inventario. | Implementado: `catalog.py`, `search.py`, `cart.py`, `checkout.py`, `orders.py`, `inventory.py`, `comparison.py`, voz |
 | `backend/app/db` | Modelos SQLAlchemy (uno por recorrido) y sesión con foreign keys activas. | Base común |
 | `backend/app/seed` | Valida el Excel y lo carga a SQLite al arrancar si la base está vacía (idempotente). | Base común |
 | `backend/app/rag` | document_builder, embeddings, vector_store, ingest (desde SQLite, D-17). Ver [RAG del catálogo](#rag-del-catálogo-descubrir). | Implementado (Descubrir) |
-| `backend/app/assistant` | Contratos `LLMClient`, tools y `AssistantReply`; clientes Ollama/OpenAI; loop del agente, prompts, contexto mínimo, idioma. | Implementado (PR A y B); guardrails de entrada/salida en el PR C |
+| `backend/app/assistant` | Contratos `LLMClient`, tools y `AssistantReply`; clientes Ollama/OpenAI; loop del agente, prompts, contexto mínimo, idioma. | Implementado, con guardrails de entrada y salida (D-29) y precarga (D-32, D-41) |
 | `backend/app/observability` | Logs JSON con `run_id` por turno, saneados (sin datos personales ni secretos). | Implementado (PR B) |
-| `ollama` / `ollama-init` | Servidor de modelos locales y descarga inicial de modelos. | Fase 0 |
+| `ollama` / `ollama-init` | Servidor de modelos locales y descarga inicial de modelos. | Implementado; el backend espera la descarga (D-41) |
 
 ## Secuencias
 

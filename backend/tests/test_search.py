@@ -3,17 +3,41 @@
 import pytest
 from sqlalchemy.orm import Session
 
+from app.db.models import Category
 from app.rag.ingest import ingest_catalog
 from app.services.catalog import CatalogError, CatalogScope
-from app.services.search import search_products
+from app.services.search import category_in_query, search_products
 from tests.catalog_data import seed_small_catalog
+from tests.factories import make_product
 from tests.rag_fakes import BrokenEmbedder, BrokenStore, memory_index
+
+
+@pytest.mark.parametrize(("query", "category"), [
+    ("Soy zurdo, preciso una computadora", "Laptops"),
+    ("Busco un ratón", "Mice"),
+    ("Busco un cable Ethernet para conectar mi computadora", None),
+    ("Preciso una computadora de escritorio", None),
+    ("Quiero una computadora y un mouse", None),
+])
+def test_reconoce_el_articulo_en_espanol_sin_confundir_sus_accesorios(query: str, category: str | None) -> None:
+    assert category_in_query(query, ["Laptops", "Mice"]) == category
 
 
 @pytest.fixture
 def db(db_session: Session) -> Session:
     seed_small_catalog(db_session)
     return db_session
+
+
+def test_busqueda_limita_las_alternativas_a_las_categorias_mencionadas(db: Session) -> None:
+    for order, (prefix, category) in enumerate([("LAP", "Laptops"), ("MSE", "Mice")], start=4):
+        db.add(Category(subcategory_id=f"SC-{prefix}-1", category_id=f"CAT-{prefix}", category_name=category, subcategory_name="General", department="Computing", sort_order=order))
+        make_product(db, f"MN-{prefix}-0001", name=category, category=category, price=100)
+
+    outcome = search_products(db, "laptop o mouse por menos de 500", CatalogScope(max_price=499.99), sort="price_asc")
+
+    assert {hit.summary.category for hit in outcome.hits} == {"Laptops", "Mice"}
+    assert outcome.total_candidates == 2
 
 
 @pytest.fixture
@@ -25,6 +49,28 @@ def index(db: Session):  # type: ignore[no-untyped-def]
 
 def _ids(outcome) -> list[str]:  # type: ignore[no-untyped-def]
     return [hit.summary.product_id for hit in outcome.hits]
+
+
+def test_ssd_filtra_tipo_antes_de_ordenar_por_presupuesto(db_session: Session) -> None:
+    ssd = make_product(db_session, "MN-SSD-0001", name="Portable Drive", category="External Storage", price=150)
+    ssd.subcategory = "Portable SSD"
+    make_product(db_session, "MN-WBC-0001", name="Gaming Camera", category="Webcams", price=199)
+    db_session.commit()
+
+    outcome = search_products(db_session, "SSD for gaming", CatalogScope(max_price=200), target_price=200)
+
+    assert _ids(outcome) == ["MN-SSD-0001"]
+
+
+@pytest.mark.parametrize("query", ["ethernet cable", "gaming ethernet cable", "printer cable"])
+def test_articulo_inexistente_no_devuelve_otra_categoria(db_session: Session, query: str) -> None:
+    make_product(db_session, "MN-WBC-0001", name="Gaming Camera", category="Webcams", price=199)
+    make_product(db_session, "MN-SSD-0001", name="Portable Drive", category="External Storage", price=190)
+    db_session.commit()
+
+    outcome = search_products(db_session, query, CatalogScope(max_price=200), target_price=200)
+
+    assert outcome.hits == []
 
 
 def test_ordena_por_similitud_semantica(db: Session, index) -> None:  # type: ignore[no-untyped-def]

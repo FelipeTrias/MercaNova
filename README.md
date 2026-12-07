@@ -8,8 +8,8 @@ un asistente de IA busca en el catálogo real, recomienda explicando por qué, p
 Después el usuario arma el carrito, hace un checkout ficticio, confirma explícitamente y se genera una orden
 que descuenta el stock.
 
-> Estado: **base común** lista (modelos, seed del Excel, contratos de API, tools y LLM, estructura del frontend).
-> Siguiente: tres recorridos en paralelo — Descubrir, Asistir y Comprar (ver `AGENTS.md` §10).
+> Estado: los tres recorridos (Descubrir, Asistir y Comprar) están implementados e integrados. El documento técnico
+> de la entrega está en `docs/entrega/documento_tecnico.md`.
 
 ## Requisitos
 
@@ -46,8 +46,8 @@ Al arrancar, el backend crea las tablas y carga el Excel en SQLite si la base es
 desde cero: `cd backend && uv run python -m app.seed --reset` (borra también carritos y órdenes de prueba).
 
 > **⚠ Velocidad del asistente en CPU.** Sin GPU, cada respuesta del asistente con `qwen2.5:7b` tarda **entre 30 y 55
-> segundos** (medido en un Ryzen 7 7700X: promedio 40 s), y la **primera** después de 30 min sin uso, ~25 s más, porque
-> Ollama vuelve a cargar el modelo en memoria. El tope por turno es de 150 s (`AGENT_TIMEOUT_SECONDS`, D-21). Todo lo demás
+> segundos** (medido en un Ryzen 7 7700X: promedio 40 s). El modelo queda cargado 24 h (`LLM_KEEP_ALIVE`, D-32), así que
+> solo la primera pregunta después de levantar el stack paga la carga, y la precarga la adelanta. El tope por turno es de 150 s (`AGENT_TIMEOUT_SECONDS`, D-21). Todo lo demás
 > de la app (catálogo, carrito, checkout) no usa el modelo y responde al instante. Detalle en `docs/LIMITACIONES.md`.
 > Para que el asistente responda en 2–5 s: usá una GPU NVIDIA (abajo) o `LLM_PROVIDER=openai` con una API key.
 

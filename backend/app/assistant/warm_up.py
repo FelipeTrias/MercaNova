@@ -15,7 +15,7 @@ import logging
 from app.assistant import prompts
 from app.assistant.llm_client import LLMClient, LLMError, LLMMessage, create_llm_client
 from app.assistant.llm_ollama import WARM_UP_TIMEOUT_SECONDS, warm_up_llm
-from app.assistant.tools import build_registry
+from app.assistant.tools import build_registry, model_tool_schemas
 from app.assistant.tools.base import ToolRegistry
 from app.config import Settings
 from app.ollama_models import wait_for_models
@@ -33,7 +33,7 @@ def prime_prompt_cache(llm: LLMClient, registry: ToolRegistry) -> bool:
     """Devuelve True si el modelo respondió. El prefijo tiene que ser idéntico al del agente para que se reutilice."""
     messages = [LLMMessage(role="system", content=prompts.SYSTEM_PROMPT), LLMMessage(role="user", content=PRIME_USER_MESSAGE)]
     try:
-        llm.chat(messages, tools=registry.schemas_for("customer"), timeout_seconds=WARM_UP_TIMEOUT_SECONDS, max_output_tokens=PRIME_MAX_OUTPUT_TOKENS)
+        llm.chat(messages, tools=model_tool_schemas(registry), timeout_seconds=WARM_UP_TIMEOUT_SECONDS, max_output_tokens=PRIME_MAX_OUTPUT_TOKENS)
     except LLMError as error:
         logger.warning("No se pudo precargar el prompt del asistente: %s", error)
         return False

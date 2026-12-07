@@ -8,10 +8,12 @@ compra se hace en la UI. No existe tool para crear órdenes. Las reglas (activo,
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema
 
 from app.assistant.tools.base import ToolContext, ToolSpec
+from app.errors import NotFoundError
 from app.schemas.commerce import MAX_QUANTITY_PER_ITEM, CartOut
-from app.services import cart, inventory
+from app.services import cart, catalog, inventory
 from app.services.stock_rules import from_cents
 
 PRODUCT_ID_PATTERN = r"^MN-[A-Z]{3}-\d{4}$"
@@ -35,6 +37,10 @@ class ProductIdArgs(BaseModel):
 
     product_id: str = Field(min_length=1, pattern=PRODUCT_ID_PATTERN, description="ID del producto tal como vino en una tool (ej. MN-HEA-0003).")
 
+    # Parámetro interno; el modelo sigue viendo la tool de stock total.
+    warehouse_id: SkipJsonSchema[str | None] = Field(default=None, min_length=1, max_length=40)
+    include_pickup_locations: SkipJsonSchema[bool] = False
+
 
 class AddToCartArgs(BaseModel):
     """Argumentos de add_to_cart."""
@@ -53,7 +59,9 @@ class ViewCartArgs(BaseModel):
 
 # Precio y stock actuales con fallback parcial: si el stock no se pudo leer, devuelve el precio con stock_verified=false.
 def _price_and_stock(args: ProductIdArgs, ctx: ToolContext) -> dict[str, Any]:
-    stock = inventory.get_product_stock(ctx.db, args.product_id, tolerate_stock_error=True)
+    if args.warehouse_id is not None and not any(w.warehouse_id == args.warehouse_id for w in catalog.list_warehouses(ctx.db)):
+        raise NotFoundError("No existe ese depósito. Verificá su ID antes de consultar stock.")
+    stock = inventory.get_product_stock(ctx.db, args.product_id, tolerate_stock_error=True, warehouse_id=args.warehouse_id)
     result: dict[str, Any] = {
         "product_id": stock.product_id,
         "name": stock.name,
@@ -64,6 +72,11 @@ def _price_and_stock(args: ProductIdArgs, ctx: ToolContext) -> dict[str, Any]:
         "stock_status": stock.stock_status,
         "stock_verified": stock.stock_verified,
     }
+    if args.warehouse_id is not None:
+        result["warehouse_available"] = result.pop("available")
+        result.pop("stock_status")
+    elif args.include_pickup_locations and stock.stock_verified and stock.active:
+        result["pickup_locations"] = [location.model_dump() for location in inventory.pickup_locations(ctx.db, args.product_id)]
     if not stock.stock_verified:
         result["message"] = STOCK_NOT_VERIFIED_MESSAGE
     elif not stock.active:
