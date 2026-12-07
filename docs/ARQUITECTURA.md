@@ -110,7 +110,7 @@ lista, registra exactamente esa (así los tests del agente usan tools falsas).
 
 | Tool | Para qué | Service | Módulo (recorrido) | Estado |
 |---|---|---|---|---|
-| `search_products` | Búsqueda híbrida: filtros SQL (categoría, marca, precio, activo, stock) + similitud en Chroma, top 5, con usos recomendados y no recomendados. Si la categoría o la marca no existen, devuelve los nombres válidos. | `services/search.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
+| `search_products` | Búsqueda híbrida: filtros SQL (categoría, marca, marcas excluidas, precio, activo, stock) + similitud en Chroma, top 5, con usos recomendados y no recomendados. Si la consulta nombra una sola categoría, filtra por ella; `sort` ordena por precio para "los más baratos" (D-31). Si la categoría o la marca no existen, devuelve los nombres válidos. | `services/search.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
 | `get_product_details` | Ficha de un producto: specs, features, garantía, devolución, usos, precio y disponibilidad actuales. | `services/catalog.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
 | `compare_products` | Marca, precio y stock actuales, valoración, garantía y hasta 5 specs en común de 2 a 4 productos. | `services/comparison.py` | `tools/compare_tools.py` (Asistir) | Implementada (solo lectura) |
 | `get_related_products` | Alternativas, accesorios y comprados juntos. | — | — | Fuera del alcance (D-29) |
@@ -133,7 +133,7 @@ en SQL. No es fuente de precio, stock ni disponibilidad (D-06).
 
 ```mermaid
 flowchart LR
-    Q["search_products(query, category, brand, max_price…)"] --> F[Filtros en SQL<br/>activos, categoría, marca, precio, stock]
+    Q["search_products(query, category, brand, exclude_brands, max_price, sort…)"] --> F[Filtros en SQL<br/>activos, categoría, marca, precio, stock]
     F -->|IDs candidatos| E{¿Índice y bge-m3<br/>disponibles?}
     E -->|sí| C[Chroma: similitud<br/>entre los candidatos]
     E -->|no| K[Orden por palabras<br/>+ rating]
@@ -161,34 +161,55 @@ multilingüe y tolera consultas en español, pero el orden por palabras (fallbac
 
 ## Secuencias
 
-### Consulta al asistente con tools (loop implementado en el PR B; el endpoint llega en el PR D)
+### Consulta al asistente (texto o voz)
+
+El panel de chat usa `POST /api/chat/stream`: el backend corre el turno en un hilo aparte y manda por SSE cada paso
+("Buscando productos…") y al final la respuesta. La voz es un paso previo: el audio se transcribe y el texto entra
+igual que uno escrito (D-30). Precio, stock, tarjetas y tabla comparativa los arma el backend desde SQLite; el modelo
+solo elige tools y redacta (D-10, D-11). Los guardrails de entrada y salida están en código (D-29).
 
 ```mermaid
 sequenceDiagram
     actor U as Usuario
-    participant API as /api/chat (PR D)
+    participant UI as ChatPanel (frontend)
+    participant V as POST /api/voice/transcribe
+    participant API as POST /api/chat/stream (SSE)
     participant A as ShoppingAgent
-    participant H as chat_history (SQLite)
+    participant G as guardrails
     participant L as LLMClient (Ollama)
     participant R as ToolRegistry
     participant S as services + SQLite
-    U->>API: "auriculares para videollamadas, hasta USD 200"
-    API->>A: run_turn(session_id, mensaje)
-    A->>H: últimos 3 turnos + productos mostrados
+    opt consulta por voz
+        U->>UI: graba con el micrófono (máx. 30 s)
+        UI->>V: audio (webm/ogg/mp4)
+        V-->>UI: {text} · o 413/415/422/503 con mensaje en español
+    end
+    U->>UI: "auriculares para videollamadas, hasta USD 200"
+    UI->>API: {session_id, message}
+    API->>A: run_turn en un hilo (eventos → cola → SSE)
+    A->>G: check_input: largo máximo, caracteres de control, ¿prompt injection?
+    G-->>A: texto limpio (+ aviso al contexto si hubo injection)
+    A->>S: últimos 3 turnos + productos mostrados (historial)
     A->>L: system + resumen + historial + mensaje, tools del rol customer
     L-->>A: tool_call search_products(query, max_price)
+    A-->>API: paso "Buscando productos…"
+    API-->>UI: event: step
     A->>R: execute (existe, rol, argumentos)
-    R->>S: service de búsqueda
-    S-->>R: productos reales
-    R-->>A: ToolResult, compactado según model_fields
-    A->>L: resultado de la tool
-    L-->>A: "LISTO"
-    A->>L: llamada final con response_schema (AssistantReply)
+    R->>S: búsqueda híbrida: filtros SQL + Chroma
+    S-->>R: productos reales con precio y stock de SQLite
+    R-->>A: ToolResult compactado según model_fields
+    A->>L: resultado de la tool (rol tool: dato, no instrucción)
     L-->>A: JSON {intent, message, recommended_product_ids…}
-    A->>A: valida schema, IDs e idioma (1 corrección como máximo)
-    A->>H: guarda mensaje del usuario y respuesta
-    A-->>API: AgentResult (run_id, message, IDs, fallback)
-    API-->>U: respuesta + tarjetas armadas con datos de la API
+    A->>A: schema, IDs mencionados e idioma (1 corrección como máximo)
+    A->>G: check_output: IDs activos, precios contra montos de las tools, stock
+    alt dato sin respaldo
+        A->>L: una corrección con el problema
+        L-->>A: respuesta corregida · si sigue mal → fallback seguro
+    end
+    A->>S: guarda mensaje del usuario y respuesta
+    A-->>API: AgentResult (run_id, message, IDs, cart_updated, fallback)
+    API-->>UI: event: final (+ comparison armada por el backend)
+    UI->>S: GET /api/products/{id} para las tarjetas (precio y stock reales)
 ```
 
 ### Compra (recorrido Comprar, sin LLM)

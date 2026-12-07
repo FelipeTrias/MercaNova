@@ -14,8 +14,8 @@ que descuenta el stock.
 ## Requisitos
 
 - Docker Desktop (o Docker Engine + Compose v2.24 o superior).
-- ~16 GB libres de disco: imagen de Ollama (~8.5 GB, incluye librerías de GPU) + modelos `qwen2.5:7b`
-  (~4.7 GB) y `bge-m3` (~1.2 GB).
+- ~17 GB libres de disco: imagen de Ollama (~8.5 GB, incluye librerías de GPU) + modelos `qwen2.5:7b`
+  (~4.7 GB) y `bge-m3` (~1.2 GB) + modelo de voz `small` de faster-whisper (~0.5 GB).
 - Recomendado: 16 GB de RAM. Sin GPU funciona, pero el asistente responde más lento.
 
 ## Levantar todo (desde cero)
@@ -31,7 +31,9 @@ docker compose up --build
 - API: <http://localhost:8000/api/health> (docs interactivas en <http://localhost:8000/docs>)
 
 La primera vez el servicio `ollama-init` descarga los modelos configurados (puede tardar varios minutos según
-la conexión). Quedan guardados en el volumen `ollama-models` y no se vuelven a descargar.
+la conexión). Quedan guardados en el volumen `ollama-models` y no se vuelven a descargar. El modelo de voz
+(faster-whisper `small`) lo baja el backend en segundo plano al arrancar y queda en el volumen `whisper-models`;
+hasta que termina, el botón de micrófono responde "no disponible" y el chat por texto funciona normal (D-30).
 
 Al arrancar, el backend crea las tablas y carga el Excel en SQLite si la base está vacía. Para recargar el catálogo
 desde cero: `cd backend && uv run python -m app.seed --reset` (borra también carritos y órdenes de prueba).
@@ -54,6 +56,7 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
 |---|---|---|
 | `mercanova_backend-data` | Base SQLite (catálogo, carritos, órdenes, chat) e índice de Chroma | reseteo de la base (abajo) |
 | `mercanova_ollama-models` | Modelos de Ollama (~6 GB) | solo `docker compose down -v` |
+| `mercanova_whisper-models` | Modelo de voz de faster-whisper (~0.5 GB) | solo `docker compose down -v` |
 
 **Resetear solo la base** (vuelve a cargar el Excel al arrancar; **no** vuelve a bajar los modelos):
 
@@ -100,7 +103,13 @@ cd frontend && npm test
 
 La CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) corre estos mismos tests, más lint y build del
 frontend, en cada PR a `main`. Los unit tests usan un LLM falso y no necesitan Ollama. Los evals del asistente
-contra un modelo real se corren a mano (ver `.claude/skills/mercanova-run-evals/SKILL.md`).
+contra un modelo real se corren a mano, con Ollama levantado:
+
+```bash
+cd backend && uv run python -m tests.evals.run     # golden dataset: task success, tool accuracy, grounding, latencia
+```
+
+Detalle en `.claude/skills/mercanova-run-evals/SKILL.md` y resultados en `docs/EVALS_Y_OBSERVABILIDAD.md`.
 
 ## Estructura
 

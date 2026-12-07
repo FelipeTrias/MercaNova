@@ -44,10 +44,26 @@ y caché de respuestas frecuentes.
   (validación de argumentos, errores devueltos al modelo, corrección de la respuesta final), pero no lo elimina: una
   consulta puede terminar en una respuesta de "no pude completar la búsqueda".
 - La detección de idioma es una heurística de español/inglés; otros idiomas no se verifican (D-23).
-- Las evals son chicas (10 a 15 casos, PR F): sirven para comparar cambios, no como garantía estadística.
+- Las evals son chicas (18 casos): sirven para comparar cambios, no como garantía estadística.
+- El guardrail de salida es heurístico: reconoce precios escritos como "US$ 150" o "150 dólares" y stock como
+  "N unidades", con tolerancia de ±1 dólar. Un dato escrito de otra forma ("ciento cincuenta") no se verifica (D-29).
+
+### Voz
+
+- La primera vez el backend baja el modelo de Whisper (~0,5 GB); hasta que termina, la voz responde 503.
+- El audio se procesa entero al final de la grabación (sin streaming) y con un máximo de 30 s.
+- `small` se equivoca más que `medium` con ruido o nombres de marcas, y eso puede cambiar la búsqueda (D-30).
 
 ### Alcance
 
 - Un solo agente, sin multi-agente ni MCP (fuera de alcance según la letra).
 - Sin autenticación: la sesión es un UUID anónimo en el navegador; cambiar de navegador pierde el carrito y el chat.
 - Las trazas son logs JSON propios (D-24), sin interfaz gráfica de trazas.
+
+### Datos y despliegue
+
+- SQLite y `create_all` sin migraciones (D-18): sirve para un prototipo local, no para varios usuarios a la vez ni
+  para cambiar el esquema con datos productivos. En producción: PostgreSQL con migraciones (Alembic).
+- El agente, el modelo de voz y el índice viven en un solo proceso del backend; escalar a varias réplicas
+  requiere sacar Chroma y los modelos a servicios propios.
+- El pago es ficticio y no hay notificaciones ni seguimiento de envío.

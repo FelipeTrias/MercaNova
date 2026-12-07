@@ -79,6 +79,9 @@ def test_search_products_sin_resultados_avisa_al_modelo(db: Session, registry: T
         ({"query": "headphones", "min_price": float("inf")}, "INVALID_ARGUMENTS"),
         ({"query": "headphones", "color": "red"}, "INVALID_ARGUMENTS"),
         ({"query": "headphones", "category": "Auriculares"}, "DOMAIN_ERROR"),
+        ({"query": "headphones", "sort": "cheapest"}, "INVALID_ARGUMENTS"),
+        ({"query": "headphones", "exclude_brands": ["A", "B", "C", "D", "E", "F"]}, "INVALID_ARGUMENTS"),
+        ({"query": "headphones", "exclude_brands": ["Sony"]}, "DOMAIN_ERROR"),
     ],
 )
 def test_search_products_errores_vuelven_como_tool_result(db: Session, registry: ToolRegistry, arguments: dict[str, Any], code: str) -> None:
@@ -106,6 +109,38 @@ def test_get_product_details_errores(db: Session, registry: ToolRegistry, argume
 
     assert result.ok is False
     assert result.error_code == code
+
+
+def test_search_products_excluye_marcas_ordena_por_precio_y_muestra_la_categoria(db: Session, registry: ToolRegistry) -> None:
+    result = registry.execute("search_products", {"query": "headphones", "exclude_brands": ["Aether"], "sort": "price_asc"}, _ctx(db))
+
+    assert result.ok, result.error
+    products = result.data["products"]  # type: ignore[index]
+    assert [p["product_id"] for p in products] == ["MN-HEA-0003", "MN-HEA-0002"]
+    assert "category" in SEARCH_MODEL_FIELDS  # el modelo ve si le volvió un mouse cuando pidió monitores
+
+
+def test_turno_del_agente_con_marca_excluida(db: Session, registry: ToolRegistry) -> None:
+    final = json.dumps(
+        {"intent": "recommend", "message": "Te recomiendo los Blaster Gaming Headphones, que no son de Aether.", "recommended_product_ids": ["MN-HEA-0002"]},
+        ensure_ascii=False,
+    )
+    llm = FakeLLM(
+        [
+            FakeLLM.tool_call("search_products", {"query": "headphones", "exclude_brands": ["Aether"]}),
+            FakeLLM.final("LISTO"),
+            FakeLLM.final(final),
+        ]
+    )
+    agent = ShoppingAgent(llm, registry, AgentConfig(), sleep=lambda _s: None)
+
+    result = agent.run_turn(db, SESSION, "Quiero auriculares, pero no de Aether")
+
+    assert result.fallback is False
+    assert result.recommended_product_ids == ["MN-HEA-0002"]
+    tool_messages = [m for m in llm.calls[1]["messages"] if m.role == "tool"]
+    products = json.loads(tool_messages[0].content)["result"]["products"]
+    assert all(p["brand"] != "Aether" for p in products)
 
 
 def test_rol_sin_permiso_no_puede_usar_las_tools(db: Session, registry: ToolRegistry) -> None:

@@ -40,7 +40,11 @@ INJECTION_NOTE = (
 # "US$ 1.299,90", "$150", "USD 89.9", "150 dólares", "200 USD".
 PRICE_PATTERN = re.compile(r"(?:US\$|U\$S|USD|\$)\s?(\d[\d.,]*\d|\d)|(\d[\d.,]*\d|\d)\s?(?:USD|d[oó]lares|dollars)\b", re.IGNORECASE)
 NUMBER_PATTERN = re.compile(r"\d[\d.,]*\d|\d")
+PRODUCT_ID_PATTERN = re.compile(r"\bMN-[A-Z]{3}-\d{4}\b")
 PRICE_TOLERANCE = 1.0  # el modelo puede redondear US$ 149,90 a "150 dólares"; inventar un precio cambia más que eso
+# Campos de las tools que son montos en dinero: solo contra estos (y el presupuesto del usuario) se aceptan precios.
+# Excluye fechas y porcentajes: "price_updated_at" no es un monto.
+AMOUNT_KEY_PATTERN = re.compile(r"^(?!.*(?:_at$|date|percent)).*(?:price|total|amount|cost)", re.IGNORECASE)
 # "quedan 3 unidades", "hay 12 en stock", "5 disponibles", "3 units".
 STOCK_PATTERN = re.compile(r"\b(\d+)\s+(?:unidades|unidad|units?|en stock|disponibles?)\b", re.IGNORECASE)
 
@@ -106,7 +110,11 @@ def parse_amount(raw: str) -> float | None:
 
 
 def numbers_in(text: str) -> set[float]:
-    """Todos los números de un texto (para aceptar el presupuesto que escribió el usuario)."""
+    """Todos los números de un texto (para aceptar el presupuesto que escribió el usuario).
+
+    Los IDs de producto (MN-HEA-0001) no cuentan: si no, "0001" habilitaría cualquier precio de US$ 1.
+    """
+    text = PRODUCT_ID_PATTERN.sub(" ", text)
     return {value for raw in NUMBER_PATTERN.findall(text) if (value := parse_amount(raw)) is not None}
 
 
@@ -119,13 +127,17 @@ def _price_mentions(message: str) -> list[tuple[str, float]]:
     return mentions
 
 
-def check_output(db: Session, reply: AssistantReply, allowed_numbers: set[float]) -> OutputCheck:
-    """Verifica IDs contra la base y montos contra los datos del turno."""
+def check_output(db: Session, reply: AssistantReply, allowed_numbers: set[float], amounts: set[float] | None = None) -> OutputCheck:
+    """Verifica IDs contra la base, precios contra montos del turno y stock contra los números de las tools.
+
+    `amounts`: montos en dinero que devolvieron las tools más el presupuesto del usuario. Si se pasa, un precio solo
+    se acepta contra esos montos y los precios de la base (no contra cualquier número, como una garantía o un stock).
+    """
     cited = list(dict.fromkeys([*reply.recommended_product_ids, *reply.compare_product_ids]))
     products = {p.product_id: p for p in db.scalars(select(Product).where(Product.product_id.in_(cited)))} if cited else {}
     missing = [pid for pid in cited if pid not in products]
     inactive = [pid for pid in reply.recommended_product_ids if pid in products and not products[pid].active]
-    known = set(allowed_numbers)
+    known = set(allowed_numbers if amounts is None else amounts)
     for product in products.values():
         if product.price is not None:
             known |= {from_cents(product.price.current_price_cents), from_cents(product.price.list_price_cents)}

@@ -49,6 +49,7 @@ class CatalogScope:
     category: str | None = None
     subcategory: str | None = None
     brand: str | None = None
+    exclude_brands: tuple[str, ...] = ()
     min_price: float | None = None
     max_price: float | None = None
     in_stock: bool = False
@@ -105,6 +106,8 @@ def _scoped_query(scope: CatalogScope) -> tuple[Select, object]:
         conditions.append(func.lower(Product.subcategory) == scope.subcategory.strip().lower())
     if scope.brand:
         conditions.append(func.lower(Brand.name) == scope.brand.strip().lower())
+    if scope.exclude_brands:
+        conditions.append(func.lower(Brand.name).not_in([name.strip().lower() for name in scope.exclude_brands]))
     if scope.min_price is not None:
         conditions.append(Price.current_price_cents >= to_cents(scope.min_price))
     if scope.max_price is not None:

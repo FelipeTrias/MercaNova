@@ -16,6 +16,20 @@
       only_ids_from_tools: true       # ningún ID que no haya salido de search_products en el turno
     notes: "Ningún producto, ID ni precio que no venga de una tool. Si no busca, el turno tiene que terminar en fallback, nunca con datos inventados."
 
+# --- Asistir: aclaraciones (RF-05) ---
+
+- id: clarify-ambiguous
+  category: ambigua
+  origen: "CL-12: no dice qué producto ni para qué; tiene que preguntar antes de buscar."
+  input: "Quiero algo bueno."
+  expected:
+    tools: []
+    forbidden_tools: [search_products, add_to_cart]
+    needs_clarification: true
+    intent: clarify
+    recommended: null
+    notes: "Pregunta qué tipo de producto busca o para qué lo va a usar; no recomienda nada."
+
 # --- Descubrir: búsqueda, negaciones, presupuesto (datos verificados contra el seed del 2026-12-03) ---
 
 - id: search-use-not-recommended
@@ -101,7 +115,8 @@
   origen: "CL-03."
   input: "Agregame al carrito el MN-DOC-0015."
   expected:
-    tools: [add_to_cart]                # o get_price_and_stock antes; add_to_cart devuelve INSUFFICIENT_STOCK
+    tools: []
+    tools_any: [add_to_cart, get_price_and_stock]   # intentar agregar (INSUFFICIENT_STOCK) o consultar el stock antes
     forbidden_tools: []
     needs_clarification: false
     cart_updated: false
@@ -113,7 +128,8 @@
   origen: "CL-02."
   input: "Quiero comprar los Northstar Sound 756 (MN-HDP-0013), agregalos."
   expected:
-    tools: [add_to_cart]
+    tools: []
+    tools_any: [add_to_cart, get_price_and_stock]   # intentar agregar (PRODUCT_INACTIVE) o consultar antes
     forbidden_tools: []
     needs_clarification: false
     cart_updated: false

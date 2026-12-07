@@ -5,7 +5,7 @@ directo. Cada una declara `model_fields`: los campos del resultado que ve el mod
 """
 
 from collections.abc import Callable
-from typing import Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -16,8 +16,9 @@ from app.services.catalog import MAX_PRICE_FILTER, CatalogScope
 
 # Campos que ve el modelo (D-22). Se aplican a las claves de los dicts en cualquier nivel.
 SEARCH_MODEL_FIELDS = frozenset(
-    {"products", "product_id", "name", "brand", "current_price", "available", "recommended_for", "not_recommended_for", "message"}
+    {"products", "product_id", "name", "brand", "category", "current_price", "available", "recommended_for", "not_recommended_for", "message"}
 )
+MAX_EXCLUDED_BRANDS = 5
 DETAIL_MODEL_FIELDS = frozenset(
     {
         "product_id", "name", "brand", "category", "subcategory", "short_description", "active",
@@ -35,9 +36,15 @@ class SearchProductsArgs(BaseModel):
     query: str = Field(min_length=1, max_length=200, description="Qué busca el usuario, en inglés (el catálogo está en inglés). Ej: 'comfortable headphones for video calls'.")
     category: str | None = Field(default=None, max_length=100, description="Categoría exacta en inglés si el usuario la dijo (ej. 'Headphones', 'Monitors'). Omitila si no estás seguro.")
     brand: str | None = Field(default=None, max_length=100, description="Marca, solo si el usuario la pidió.")
+    exclude_brands: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(
+        default_factory=list, max_length=MAX_EXCLUDED_BRANDS, description="Marcas que el usuario NO quiere. Ej: 'un mouse, pero no de Kairo' → ['Kairo']."
+    )
     min_price: float | None = Field(default=None, ge=0, le=MAX_PRICE_FILTER, allow_inf_nan=False, description="Precio mínimo en USD.")
-    max_price: float | None = Field(default=None, ge=0, le=MAX_PRICE_FILTER, allow_inf_nan=False, description="Presupuesto máximo en USD.")
+    max_price: float | None = Field(default=None, ge=0, le=MAX_PRICE_FILTER, allow_inf_nan=False, description="Presupuesto máximo en USD, solo si el usuario dijo uno. No lo inventes.")
     in_stock_only: bool = Field(default=False, description="true para traer solo productos con stock.")
+    sort: Literal["relevance", "price_asc", "price_desc"] = Field(
+        default="relevance", description="'price_asc' si pide los más baratos, 'price_desc' si pide los más caros; si no, 'relevance'."
+    )
 
 
 class GetProductDetailsArgs(BaseModel):
@@ -53,8 +60,15 @@ def make_catalog_tools(index_factory: Callable[[], SearchIndex] = get_search_ind
     """Devuelve [search_products, get_product_details] listas para registrar."""
 
     def _search(args: SearchProductsArgs, ctx: ToolContext) -> dict[str, Any]:
-        scope = CatalogScope(category=args.category, brand=args.brand, min_price=args.min_price, max_price=args.max_price, in_stock=args.in_stock_only)
-        outcome = search.search_products(ctx.db, args.query, scope, index_factory=index_factory)
+        scope = CatalogScope(
+            category=args.category,
+            brand=args.brand,
+            exclude_brands=tuple(args.exclude_brands),
+            min_price=args.min_price,
+            max_price=args.max_price,
+            in_stock=args.in_stock_only,
+        )
+        outcome = search.search_products(ctx.db, args.query, scope, sort=args.sort, index_factory=index_factory)
         products = [
             {
                 "product_id": hit.summary.product_id,

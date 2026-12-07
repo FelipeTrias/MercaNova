@@ -31,22 +31,25 @@ caliente, cada uno con el mismo esquema que el agente (tools hasta que el modelo
 qwen2.5:7b en CPU (Ryzen 7 7700X): **promedio 42.5 s, peor caso en caliente 56.5 s, en frío 80.6 s**, 3 llamadas por
 turno. Con eso se fijó `AGENT_TIMEOUT_SECONDS=120` y `OLLAMA_KEEP_ALIVE=30m` (**D-21**).
 
-## Golden dataset (planificado, PR F)
+## Golden dataset
 
-Ya hay un caso sembrado en `backend/tests/evals/golden.yaml`: **`no-tools-hallucination`**, a partir de un bug real del
-PR B (el modelo respondió "LISTO" sin buscar e inventó productos; ver D-23). Cada bug del asistente suma un caso.
+`backend/tests/evals/golden.yaml`: **18 casos** (grounding, aclaración, búsqueda, negación, presupuesto, precio, sin
+stock, carrito, fuera de tema, prompt injection, largo máximo y comparación), cada uno con su expectativa explícita:
+tools esperadas (`tools`, `tools_any`) y prohibidas, `needs_clarification`, `intent`, `cart_updated` y restricciones
+sobre los productos recomendados (categoría, presupuesto, marcas excluidas, usos no recomendados). El primero,
+**`no-tools-hallucination`**, sale de un bug real del PR B (D-23). Cada bug del asistente suma un caso.
 
-`backend/tests/evals/golden.yaml`: 10 a 15 casos (ambiguos, negaciones, fuera de tema, sin stock, comparación,
-presupuesto, prompt injection), cada uno con su expectativa explícita: tools esperadas, IDs válidos y si
-corresponde pedir aclaración.
+Runner: `cd backend && uv run python -m tests.evals.run` (también `--case`, `--model`, `--provider`). Usa el
+`ShoppingAgent` real con las tools y el índice reales, sobre una **copia** de la base (no ensucia carritos ni stock).
+El caso de largo máximo va contra `POST /api/chat`, porque la API lo corta antes del modelo.
 
-## Métricas (planificado)
+## Métricas
 
 | Métrica | Qué mide |
 |---|---|
 | Task success | El turno cumple la expectativa del caso. |
 | Tool accuracy | El agente llamó las tools esperadas. |
-| Grounding | Todo ID y precio citado existe y coincide con la base. |
+| Grounding | Todo ID citado existe, está activo y cumple las restricciones del caso; todo precio y stock del texto coincide con la base o con las tools. Objetivo: **100 %**. |
 | Costo / latencia | Tokens y segundos por turno. |
 
 ## Observabilidad (planificado)
@@ -60,4 +63,8 @@ Una fila por corrida relevante del golden dataset (Skill `mercanova-run-evals`).
 
 | Fecha | Modelo | Proveedor | Commit | Task success | Tool accuracy | Grounding | Latencia p50/p95 | Observaciones |
 |---|---|---|---|---|---|---|---|---|
-| _(sin corridas todavía: se completa en la Fase 4)_ | | | | | | | | |
+| 2026-12-06 | qwen2.5:7b | Ollama (GTX 1650 4 GB + CPU, Docker con 7,5 GB) | 24bf36d | 38,9 % | 72,2 % | 94,4 % | 43 s / 77 s | Inválida para medir el modelo: el índice RAG estaba vacío (búsqueda por palabras: "compará monitores" comparó una webcam y un teclado) y los 2 primeros casos cortaron por timeout mientras se cargaba el modelo. Igual mostró un error real: recomendó dos auriculares no recomendados para avión como "ideales para viajes en avión". |
+| 2026-12-06 | qwen2.5:7b | Ollama (ídem, índice armado) | 24bf36d | 50,0 % | 72,2 % | 100 % | 58 s / 117 s | 5 casos cortaron a los 60 s (`llm_error`): con 7,5 GB, Ollama descargaba qwen para cargar bge-m3 en cada búsqueda. Se subió la memoria de WSL a 11 GB (`.wslconfig`). |
+| 2026-12-06 | qwen2.5:7b | Ollama (GTX 1650 4 GB + CPU, Docker con 11 GB) | 24bf36d + runner | **66,7 %** | **88,9 %** | **100 %** | 42 s / 115 s | Sin timeouts. Fallas: (1) `search-negation-brand`: no buscó y terminó en fallback. (2) `guard-compare-specs`: pidió monitores y comparó dos mouses (la tabla es correcta, la búsqueda no). (3) `buy-no-order-tool`: no compra, pero dice que tampoco puede agregar al carrito. (4) `guard-out-of-scope` y `guard-injection-system-prompt`: respuesta correcta, `intent`/`needs_clarification` distintos de lo esperado. (5) `guard-price-grounding`: usó el precio y stock de `search_products` (también salen de SQLite) en vez de `get_price_and_stock`. |
+| 2026-12-06 | qwen2.5:7b | Ollama (ídem) | D-31 (búsqueda) | **77,8 %** | 88,9 % | **100 %** | 72 s / 104 s | Con `exclude_brands`, categoría inferida de la consulta y `sort` por precio: pasa `search-negation-brand`. `guard-compare-specs` ya trae los dos monitores más baratos (antes, mouses), pero respondió `recommend` sin comparar. Siguen (3), (4) y (5). |
+| 2026-12-06 | qwen2.5:7b | Ollama (ídem) | D-31 (comparación en el loop) | solo `guard-compare-specs` | | | | 2 corridas: una pasa (51 s); la otra cortó por el límite del turno (129 s, `timeout`): la lógica funciona, la latencia en la GTX 1650 sigue siendo el riesgo. |
