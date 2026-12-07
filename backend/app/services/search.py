@@ -20,14 +20,13 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import Product, ProductSpec
+from app.db.models import Product
 from app.rag.embeddings import EmbeddingError
 from app.rag.ingest import SearchIndex
 from app.rag.vector_store import VectorStoreError
 from app.schemas.catalog import ProductSummary
 from app.services import catalog
-from app.services.catalog import MAX_PRICE_FILTER, CatalogError, CatalogScope
-from app.services.stock_rules import to_cents
+from app.services.catalog import CatalogError, CatalogScope
 
 logger = logging.getLogger("mercanova.search")
 
@@ -37,11 +36,6 @@ MAX_QUERY_CHARS = 200
 WORD_PATTERN = re.compile(r"[a-z0-9]+")
 # Formas en singular que no salen de sacar la "s" final del nombre de la categoría.
 IRREGULAR_SINGULARS = {"mice": "mouse"}
-# Términos de uso no identifican por sí solos el tipo de producto.
-USAGE_WORDS = frozenset({
-    "a", "an", "and", "the", "for", "with", "without", "gaming", "game", "games",
-    "office", "work", "music", "travel", "portable", "cheap", "best", "good", "use",
-})
 
 SortOrder = Literal["relevance", "price_asc", "price_desc"]
 
@@ -74,10 +68,6 @@ def search_products(
     *,
     top_k: int = DEFAULT_TOP_K,
     sort: SortOrder = "relevance",
-    for_air_travel: bool = False,
-    recommended_use: str | None = None,
-    target_price: float | None = None,
-    left_handed: bool = False,
     index: SearchIndex | None = None,
     index_factory: Callable[[], SearchIndex] | None = None,
 ) -> SearchOutcome:
@@ -90,80 +80,23 @@ def search_products(
         raise CatalogError(f"La búsqueda no puede superar {MAX_QUERY_CHARS} caracteres.")
     if not 1 <= top_k <= MAX_TOP_K:
         raise CatalogError(f"top_k tiene que estar entre 1 y {MAX_TOP_K}.")
-    if target_price is not None and not 0 <= target_price <= MAX_PRICE_FILTER:
-        raise CatalogError("El precio objetivo tiene que estar dentro del rango de precios del catálogo.")
     categories = _check_known_names(db, scope)
     if not scope.category:
         scope = replace(scope, category=category_in_query(query, categories))
-    if scope.category and scope.category.casefold() == "laptops" and re.search(r"\b(?:gaming|gamer)\b", query, re.IGNORECASE):
-        recommended_use = "gaming"
 
     candidates = catalog.scoped_summaries(db, replace(scope, include_inactive=False))
-    if left_handed:
-        compatible = set(db.scalars(
-            select(ProductSpec.product_id).where(
-                ProductSpec.product_id.in_(list(candidates)),
-                ProductSpec.attribute_name.ilike("shape"),
-                ProductSpec.value_text.ilike("ambidextrous"),
-            )
-        ))
-        candidates = {pid: item for pid, item in candidates.items() if pid in compatible}
-    # Cuando no se identifica la categoría, un presupuesto jamás debe ordenar todo el catálogo.
-    mentioned_categories = [
-        category for category in categories
-        if any(re.search(rf"\b{re.escape(term)}s?\b", query.lower()) for term in _category_terms(category))
-    ]
-    if scope.category is None and len(mentioned_categories) < 2:
-        words = {word for word in WORD_PATTERN.findall(query.lower()) if word not in USAGE_WORDS and len(word) > 2}
-        if words:
-            candidates = {
-                pid: item for pid, item in candidates.items()
-                if all(
-                    re.search(rf"\b{re.escape(word)}s?\b", " ".join(
-                        (item.name, item.brand, item.category, item.subcategory, item.short_description)
-                    ).lower())
-                    for word in words
-                )
-            }
-    filter_use = for_air_travel or recommended_use is not None
-    details = _usage_texts(db, list(candidates)) if filter_use else {}
-    if for_air_travel:
-        candidates = {pid: summary for pid, summary in candidates.items() if supports_air_travel(*details[pid])}
-    if recommended_use is not None:
-        use = recommended_use.casefold()
-        candidates = {
-            pid: summary for pid, summary in candidates.items()
-            if use in {label.casefold() for label in details[pid][0]} and use not in {label.casefold() for label in details[pid][1]}
-        }
     if not candidates:
-        return SearchOutcome(hits=[], semantic=False, total_candidates=0, notes=["No se encontraron productos que coincidan con la búsqueda y los filtros."], category=scope.category)
+        return SearchOutcome(hits=[], semantic=False, total_candidates=0, notes=["Ningún producto cumple los filtros."], category=scope.category)
 
-    if target_price is not None:
-        target_cents = to_cents(target_price)
-        ordered_ids = [
-            item.product_id for item in sorted(
-                candidates.values(), key=lambda item: (abs(to_cents(item.current_price) - target_cents), item.current_price, item.product_id),
-            )[:top_k]
-        ]
-        semantic = False
-    elif sort == "relevance":
+    if sort == "relevance":
         ordered_ids, semantic = _semantic_order(query, list(candidates), top_k, index, index_factory)
         if ordered_ids is None:
             ordered_ids = _keyword_order(query, candidates)[:top_k]
     else:
         ordered_ids, semantic = _price_order(candidates, descending=sort == "price_desc")[:top_k], False
-    if not filter_use:
-        details = _usage_texts(db, ordered_ids)
+    details = _usage_texts(db, ordered_ids)
     hits = [SearchHit(summary=candidates[pid], recommended_for=details[pid][0], not_recommended_for=details[pid][1]) for pid in ordered_ids]
     return SearchOutcome(hits=hits, semantic=semantic, total_candidates=len(candidates), category=scope.category)
-
-
-# Exige evidencia de uso en viajes y respeta la advertencia más específica de la ficha.
-def supports_air_travel(recommended: list[str], discouraged: list[str]) -> bool:
-    """Indica si se puede recomendar el producto para este uso."""
-    return bool({"travel", "air travel"} & {use.casefold() for use in recommended}) and not (
-        {"travel", "air travel"} & {use.casefold() for use in discouraged}
-    )
 
 
 # Valida que la categoría y las marcas existan, para que el modelo corrija el filtro en vez de recibir "nada".
