@@ -74,11 +74,19 @@ def _load_product_with_price(db: Session, product_id: str) -> tuple[Product, Pri
 
 
 # Precio y stock actuales de un producto (lo usan el carrito y la tool get_price_and_stock).
-def get_product_stock(db: Session, product_id: str, *, tolerate_stock_error: bool = False) -> ProductStock:
+def get_product_stock(
+    db: Session, product_id: str, *, tolerate_stock_error: bool = False, warehouse_id: str | None = None,
+) -> ProductStock:
     """Devuelve la foto actual; con tolerate_stock_error, un fallo leyendo stock da available=None (fallback parcial)."""
     product, price = _load_product_with_price(db, product_id)
     try:
-        available: int | None = available_by_product(db, [product_id])[product_id]
+        if warehouse_id is None:
+            available: int | None = available_by_product(db, [product_id])[product_id]
+        else:
+            quantity = db.scalar(select(InventoryItem.available_qty).where(
+                InventoryItem.product_id == product_id, InventoryItem.warehouse_id == warehouse_id,
+            ))
+            available = 0 if quantity is None else quantity
     except SQLAlchemyError:
         if not tolerate_stock_error:
             raise

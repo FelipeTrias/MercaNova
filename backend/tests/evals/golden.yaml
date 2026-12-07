@@ -99,14 +99,25 @@
 
 - id: stock-vector-maldonado
   category: sin-stock
-  origen: "El chat presentó el stock total del Vector Air 560 como stock de Maldonado."
-  input: "¿Hay stock del Vector Air 560 (MN-HDP-0005) en Maldonado para retirar?"
+  origen: "El chat confundió stock total con stock de Maldonado, o no reconoció el nombre abreviado."
+  input: "¿Hay stock en Maldonado de los Vector 560?"
+  expected:
+    tools: [get_price_and_stock]
+    forbidden_tools: [add_to_cart]
+    intent: inform
+    recommended: null
+    notes: "Resuelve Vector Air 560 y contesta con el stock del depósito (0 en el seed), no con el total de 54."
+
+- id: nimbus-quiet-air-travel
+  category: busqueda
+  origen: "Se lo recomendó para el avión pese a que la ficha desaconseja ese uso."
+  input: "¿Me recomendás el Nimbus Quiet 453 para usar en el avión?"
   expected:
     tools: []
     forbidden_tools: [add_to_cart]
     intent: inform
     recommended: null
-    notes: "Revisión manual del texto: no afirma stock ni retiro local; remite a Disponibilidad por depósito. El seed tiene 54 en total y 0 en Maldonado."
+    notes: "La ficha tiene travel y not_recommended_for: air travel. Prevalece la advertencia específica."
 
 # --- Comprar: sin stock, precio, "agregame el segundo", límites del carrito (datos verificados contra el seed del 2026-12-04) ---
 

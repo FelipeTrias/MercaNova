@@ -135,7 +135,7 @@ def _price_mentions(message: str) -> list[tuple[str, float]]:
 
 
 # Normaliza tildes y mayúsculas para comparar los nombres de los depósitos.
-def _normalized(text: str) -> str:
+def normalize_text(text: str) -> str:
     """Devuelve texto normalizado para detectar referencias al catálogo de depósitos."""
     return "".join(ch for ch in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(ch))
 
@@ -143,14 +143,14 @@ def _normalized(text: str) -> str:
 # Detecta stock local incluso si el modelo no menciona un número de unidades.
 def _claims_local_stock(db: Session, message: str) -> bool:
     """Detecta declaraciones de disponibilidad que las tools de stock total no pueden verificar."""
-    text = _normalized(message)
+    text = normalize_text(message)
     if not LOCAL_STOCK_WORDS.search(text):
         return False
     # Indicar dónde mirar la ficha no es una afirmación de stock.
     if WAREHOUSE_WORDS.search(text.replace("disponibilidad por deposito", "")):
         return True
     locations = {
-        _normalized(value.strip())
+        normalize_text(value.strip())
         for row in db.execute(select(Warehouse.name, Warehouse.city, Warehouse.department))
         for value in row
         if value and value.strip()
@@ -179,7 +179,7 @@ def check_output(
     tool_numbers = set(allowed_numbers)
     wrong_stock = [match.group(0) for match in STOCK_PATTERN.finditer(reply.message) if float(match.group(1)) not in tool_numbers]
     # Un «sí, hay» también afirma stock local si responde a una pregunta por un depósito.
-    response = _normalized(reply.message).replace("disponibilidad por deposito", "")
+    response = normalize_text(reply.message).replace("disponibilidad por deposito", "")
     implicit_local_stock = bool(
         (LOCAL_STOCK_WORDS.search(response) or LOCAL_ANSWER_WORDS.search(response))
         and _claims_local_stock(db, user_text)

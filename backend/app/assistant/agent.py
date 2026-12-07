@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.assistant import guardrails, prompts
 from app.assistant.context import build_state_summary, compact_tool_result
+from app.assistant.factual_queries import resolve_catalog_question
 from app.assistant.language import language_mismatch
 from app.assistant.llm_client import LLMClient, LLMError, LLMMessage, LLMResponse
 from app.assistant.schemas import AssistantReply
@@ -195,10 +196,12 @@ class ShoppingAgent:
         log_event(logger, "turn_started", run_id=state.run_id, session=state.session_ref, message_chars=len(text), history_messages=len(messages) - 2, model=self.llm.model)
 
         try:
-            candidate = self._tool_loop(db, session_id, messages, state, emit)
-            reply = self._finalize(messages, candidate, text, state, emit)
-            reply = self._guard_output(db, messages, reply, text, state, emit)
-            reply = self._complete_comparison(db, session_id, reply, text, state, emit)
+            reply = None if checked.injection else self._answer_catalog_question(db, session_id, text, state, emit)
+            if reply is None:
+                candidate = self._tool_loop(db, session_id, messages, state, emit)
+                reply = self._finalize(messages, candidate, text, state, emit)
+                reply = self._guard_output(db, messages, reply, text, state, emit)
+                reply = self._complete_comparison(db, session_id, reply, text, state, emit)
             result = self._result(state, "final", reply=reply)
         except _StopTurn as stop:
             log_event(logger, "turn_stopped", level=logging.WARNING, run_id=state.run_id, reason=stop.reason, detail=stop.detail)
@@ -232,6 +235,35 @@ class ShoppingAgent:
             recommended=result.recommended_product_ids,
         )
         return result
+
+    # Resuelve en código dos consultas precisas para que el modelo no contradiga los datos.
+    def _answer_catalog_question(
+        self, db: Session, session_id: str, text: str, state: _TurnState, emit: Callable[..., None],
+    ) -> AssistantReply | None:
+        """Usa la ficha o las unidades del depósito sin que el modelo genere la respuesta."""
+        question = resolve_catalog_question(db, text)
+        if question is None:
+            return None
+        warehouse = question.warehouse
+        if warehouse is None:
+            return AssistantReply(intent="inform", message=f"No elegiría el {question.name} para ese uso. La ficha no lo recomienda para viajes en avión.")
+        tool = "get_price_and_stock"
+        ctx = ToolContext(db=db, session_id=session_id, run_id=state.run_id)
+        emit("tool_started", TOOL_LABELS[tool], tool=tool)
+        result = self._execute_tool(tool, {"product_id": question.product_id, "warehouse_id": warehouse.warehouse_id}, ctx, state)
+        emit("tool_finished", TOOL_LABELS[tool], tool=tool, ok=result.ok)
+        data = result.data or {}
+        available = data.get("warehouse_available")
+        if not result.ok or not data.get("stock_verified") or type(available) is not int:
+            return AssistantReply(intent="inform", message=prompts.LOCAL_STOCK_REDIRECT)
+        if not data.get("active"):
+            message = f"El {question.name} no está a la venta."
+        elif available == 0:
+            message = f"No hay unidades disponibles del {question.name} en {warehouse.name}."
+        else:
+            units = "unidad disponible" if available == 1 else "unidades disponibles"
+            message = f"Hay {available} {units} del {question.name} en {warehouse.name}."
+        return AssistantReply(intent="inform", message=message)
 
     # ---------- Contexto ----------
 
