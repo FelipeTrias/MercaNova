@@ -156,9 +156,9 @@ multilingüe y tolera consultas en español, pero el orden por palabras (fallbac
 | `backend/app/db` | Modelos SQLAlchemy (uno por recorrido) y sesión con foreign keys activas. | Base común |
 | `backend/app/seed` | Valida el Excel y lo carga a SQLite al arrancar si la base está vacía (idempotente). | Base común |
 | `backend/app/rag` | document_builder, embeddings, vector_store, ingest (desde SQLite, D-17). Ver [RAG del catálogo](#rag-del-catálogo-descubrir). | Implementado (Descubrir) |
-| `backend/app/assistant` | Contratos `LLMClient`, tools y `AssistantReply`; clientes Ollama/OpenAI; loop del agente, prompts, contexto mínimo, idioma. | Implementado, con guardrails de entrada y salida (D-29) y precarga (D-32, D-41) |
+| `backend/app/assistant` | Contratos `LLMClient`, tools y `AssistantReply`; clientes Ollama/OpenAI; loop del agente, prompts, contexto mínimo, idioma. | Implementado, con guardrails de entrada y salida (D-29) y precarga (D-32, D-42) |
 | `backend/app/observability` | Logs JSON con `run_id` por turno, saneados (sin datos personales ni secretos). | Implementado (PR B) |
-| `ollama` / `ollama-init` | Servidor de modelos locales y descarga inicial de modelos. | Implementado; el backend espera la descarga (D-41) |
+| `ollama` / `ollama-init` | Servidor de modelos locales y descarga inicial de modelos. | Implementado; el backend espera la descarga (D-42) |
 
 ## Secuencias
 

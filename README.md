@@ -38,7 +38,7 @@ hasta que termina, el botón de micrófono responde "no disponible" y el chat po
 > **La primera vez, el asistente tarda en estar listo.** En dos pruebas desde un clone limpio, la descarga de los
 > modelos (~6 GB) tardó entre 26 y 92 min, según la conexión. El catálogo, el carrito y el checkout funcionan desde el primer minuto; el chat
 > responde "no disponible" hasta que la descarga termina y el backend carga los modelos y arma el índice de
-> búsqueda (D-41). Para seguirlo: `docker compose logs -f ollama-init` (descarga) y
+> búsqueda (D-42). Para seguirlo: `docker compose logs -f ollama-init` (descarga) y
 > `docker compose logs -f backend` (aparece "Prompt del asistente en caché" y "Índice RAG construido").
 > Sin GPU, cargar los modelos en memoria suma varios minutos más (en una máquina cargada, ~6 min solo bge-m3).
 

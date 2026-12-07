@@ -34,8 +34,8 @@ turno. Con eso se fijó `AGENT_TIMEOUT_SECONDS=120` y `OLLAMA_KEEP_ALIVE=30m` (*
 
 ## Golden dataset
 
-`backend/tests/evals/golden.yaml`: **30 casos** (grounding, aclaración, búsqueda, negación, presupuesto, precio, sin
-stock, carrito, fuera de tema, prompt injection, largo máximo y comparación), cada uno con su expectativa explícita:
+`backend/tests/evals/golden.yaml`: **38 casos** (grounding, aclaración, búsqueda, negación, presupuesto, precio, sin
+stock, carrito, fuera de tema, prompt injection, largo máximo, comparación y los casos de D-33 a D-41), cada uno con su expectativa explícita:
 tools esperadas (`tools`, `tools_any`) y prohibidas, `needs_clarification`, `intent`, `cart_updated`, fragmentos
 esperados del mensaje (`message_contains`) y restricciones
 sobre los productos recomendados (categoría, presupuesto, marcas excluidas, usos no recomendados). El primero,

@@ -1,4 +1,4 @@
-"""Espera a que Ollama tenga descargados los modelos antes de precargar o indexar (D-41)."""
+"""Espera a que Ollama tenga descargados los modelos antes de precargar o indexar (D-42)."""
 
 import logging
 from collections.abc import Callable

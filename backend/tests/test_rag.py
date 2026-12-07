@@ -95,7 +95,7 @@ def test_index_with_retries_se_rinde_despues_del_maximo(engine: Engine) -> None:
     assert result.status == "unavailable"
 
 
-# Clone limpio: los 40 reintentos se agotaban mientras ollama-init bajaba bge-m3 (~26 min) (D-41).
+# Clone limpio: los 40 reintentos se agotaban mientras ollama-init bajaba bge-m3 (~26 min) (D-42).
 def test_indexacion_en_segundo_plano_espera_a_bge_m3_antes_de_reintentar(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     steps: list[str] = []
     monkeypatch.setattr(ingest, "wait_for_models", lambda _url, models, *, warn_after_seconds: steps.append(f"wait {models[0]}"))

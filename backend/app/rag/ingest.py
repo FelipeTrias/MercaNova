@@ -25,7 +25,7 @@ from app.rag.embeddings import Embedder, EmbeddingError, OllamaEmbedder
 from app.rag.vector_store import ProductVectorStore, VectorStoreError, open_persistent_store
 
 logger = logging.getLogger("mercanova.rag")
-# Cargar bge-m3 en frío en CPU llegó a tardar 375 s; si el cliente corta antes, Ollama cancela la carga (D-41).
+# Cargar bge-m3 en frío en CPU llegó a tardar 375 s; si el cliente corta antes, Ollama cancela la carga (D-42).
 EMBEDDINGS_WARM_UP_TIMEOUT_SECONDS = 1800.0
 
 BACKGROUND_MAX_ATTEMPTS = 40
@@ -142,7 +142,7 @@ def start_background_indexing(engine: Engine) -> threading.Thread:
     return thread
 
 
-# Espera a que bge-m3 esté descargado y lo carga con margen largo antes de los reintentos (D-41): si no, se agotaban
+# Espera a que bge-m3 esté descargado y lo carga con margen largo antes de los reintentos (D-42): si no, se agotaban
 # durante la descarga, y en CPU el timeout de 60 s de cada intento cancelaba la carga en frío.
 def _safe_index(engine: Engine) -> None:
     settings = get_settings()
