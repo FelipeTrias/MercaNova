@@ -21,7 +21,7 @@ precio y stock siempre desde la base y la compra siempre confirmada por la perso
 - [x] Síntesis (para adaptar al PDF): se implementaron los tres recorridos (Descubrir, Asistir, Comprar). El asistente
   busca con RAG híbrido, compara, consulta precio y stock y agrega al carrito, por texto o por voz; nunca compra.
   Grounding del 100 % en las evals (77,8 % de task success con `qwen2.5:7b` local). Alcance parcial:
-  `get_related_products` quedó fuera (D-29); 10 de los 26 casos límite están cubiertos en parte; la latencia en
+  `get_related_products` quedó fuera (D-29); 2 de los 26 casos límite están cubiertos en parte (CL-05 y CL-11); la latencia en
   hardware modesto (~40 s una pregunta simple, ~2 min una con búsqueda en una GTX 1650) es la limitación más visible
   (`docs/LIMITACIONES.md`).
 

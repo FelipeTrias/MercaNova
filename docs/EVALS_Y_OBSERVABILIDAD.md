@@ -1,6 +1,6 @@
 # Evals y observabilidad
 
-> Se completa en la fase 4.
+> Selección del modelo, golden dataset, métricas, observabilidad y corridas registradas (última: 2026-12-06).
 
 ## Selección de modelo (PR A de Asistir)
 
@@ -29,7 +29,8 @@ peor), después **40 s (53 s el peor), 6/6 turnos terminados** (**D-22**). Prueb
 `uv run python -m tests.evals.compare_models --turns 3 --models qwen2.5:7b --label cpu` mide 1 turno en frío y 3 en
 caliente, cada uno con el mismo esquema que el agente (tools hasta que el modelo responde + llamada final estructurada).
 qwen2.5:7b en CPU (Ryzen 7 7700X): **promedio 42.5 s, peor caso en caliente 56.5 s, en frío 80.6 s**, 3 llamadas por
-turno. Con eso se fijó `AGENT_TIMEOUT_SECONDS=120` y `OLLAMA_KEEP_ALIVE=30m` (**D-21**).
+turno. Con eso se fijó `AGENT_TIMEOUT_SECONDS=120` y `OLLAMA_KEEP_ALIVE=30m` (**D-21**). Después se subió el tope a
+150 s, y D-32 dejó el modelo cargado 24 h (`LLM_KEEP_ALIVE`).
 
 ## Golden dataset
 
@@ -52,10 +53,12 @@ El caso de largo máximo va contra `POST /api/chat`, porque la API lo corta ante
 | Grounding | Todo ID citado existe, está activo y cumple las restricciones del caso; todo precio y stock del texto coincide con la base o con las tools. Objetivo: **100 %**. |
 | Costo / latencia | Tokens y segundos por turno. |
 
-## Observabilidad (planificado)
+## Observabilidad
 
-Logs JSON con un `run_id` por turno del chat: cada tool call con argumentos, resultado, duración y errores,
-sin secretos ni datos personales. Comparación de MLflow y Langfuse y justificación de la herramienta elegida.
+Implementada con logs JSON propios (`backend/app/observability/`, D-24): un `run_id` por turno del chat, cada
+llamada al LLM y cada tool call con argumentos, resultado recortado, duración y errores, y un resumen del turno.
+Sin secretos ni datos personales (el `session_id` va como hash). No se sumó MLflow ni Langfuse: para un prototipo
+local los logs alcanzan y no agregan un servicio más (ver D-24).
 
 ## Resultados
 

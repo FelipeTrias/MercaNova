@@ -3,7 +3,7 @@
 Cada requerimiento de la letra → dónde está implementado → qué test lo cubre → estado.
 **Se actualiza al cerrar cada etapa, y cada recorrido actualiza sus filas** (regla de `AGENTS.md`).
 
-Estados: **Completo** (implementado y con test) · **Parcial** (implementado en parte o sin test) · **Pendiente**.
+Estados: **Completo** o **Hecho** (implementado y con test; son sinónimos) · **Parcial** (implementado en parte o sin test) · **Pendiente**.
 Recorridos: **D** = Descubrir · **A** = Asistir · **C** = Comprar · **Base** = base común · **Todos**.
 
 Última actualización: **Integración (Comprar, Chat, guardrails, voz y runner de evals)** — 2026-12-06.
@@ -28,7 +28,7 @@ Recorridos: **D** = Descubrir · **A** = Asistir · **C** = Comprar · **Base** 
 | RF-14 | Orden con identificador | C | `orders.order_number` (`MN-ORD-000123`); pantalla de confirmación y detalle (`OrderDetailPage`) | `test_orders.py`, `test_api_commerce.py`, `OrdersPage.test.tsx` | Hecho |
 | RF-15 | Actualización de estado | C | Hecho: descuento con UPDATE condicional por depósito dentro de la transacción de la orden (D-13, D-27) | `test_orders.py`, `test_inventory.py` | Hecho |
 | RF-16 | Historial de órdenes | C | `GET /api/orders` y `/api/orders/{n}` por sesión, sin email; página `OrdersPage` | `test_orders.py::test_historial_y_detalle_por_sesion`, `test_api_commerce.py`, `OrdersPage.test.tsx` | Hecho |
-| RF-17 | Casos límite | Todos | Ver [`CASOS_LIMITE.md`](CASOS_LIMITE.md): 16 de 26 cubiertos con test y 10 parciales, ninguno pendiente | Ver `CASOS_LIMITE.md` | Parcial |
+| RF-17 | Casos límite | Todos | Ver [`CASOS_LIMITE.md`](CASOS_LIMITE.md): 24 de 26 cubiertos con test y 2 parciales (CL-05 y CL-11), ninguno pendiente | Ver `CASOS_LIMITE.md` | Parcial |
 | RF-18 | No invención de información | A + C | Tools contra SQLite; `AssistantReply` sin campos de precio; `intent=recommend` exige IDs y se detectan productos recomendados sin ID (D-23). Guardrail de salida: IDs existentes/activos, precios y stock contra las tools, un reintento y fallback (D-29). Tarjetas del chat con datos de la API (PR D) | `test_llm_contract.py`, `test_agent.py`, `test_guardrails.py`, `test_api_chat.py`, golden `guard-price-grounding` | Hecho |
 
 ## Requerimientos no funcionales

@@ -80,8 +80,8 @@ verde en la CI.
 
 - La tool `get_related_products` quedó fuera del alcance (D-29). "¿Qué accesorios tiene?" se resuelve con
   `search_products`.
-- De los 26 casos límite, 16 están cubiertos con test y 10 quedan parciales (implementados, pero con algún tramo sin
-  test automático, por ejemplo la concurrencia real del último stock).
+- De los 26 casos límite, 24 están cubiertos con test y 2 quedan parciales (implementados, pero con algún tramo sin
+  test automático: la UI ante una cantidad inválida y la concurrencia real del último stock).
 - La latencia sin GPU es la limitación más visible: unos 40 s por pregunta en caliente en un Ryzen 7 7700X y hasta
   ~2 min una pregunta con búsqueda en una GTX 1650. Con una GPU más grande baja a 2–5 s.
 - La primera vez, el asistente necesita que se descarguen ~6 GB de modelos. En dos pruebas desde un clone limpio
@@ -114,7 +114,7 @@ La matriz completa (requerimiento → dónde se implementa → qué test lo cubr
 | RF-14 | Orden con identificador | `MN-ORD-000123`; pantallas de confirmación y detalle | `test_orders.py`, `OrdersPage.test.tsx` | Hecho |
 | RF-15 | Actualización de estado | Descuento de stock con UPDATE condicional por depósito, en la transacción de la orden | `test_orders.py`, `test_inventory.py` | Hecho |
 | RF-16 | Historial de órdenes | `GET /api/orders` por sesión, sin email | `test_orders.py`, `OrdersPage.test.tsx` | Hecho |
-| RF-17 | Casos límite | 26 casos documentados: 16 cubiertos y 10 parciales | `docs/CASOS_LIMITE.md` | Parcial |
+| RF-17 | Casos límite | 26 casos documentados: 24 cubiertos y 2 parciales | `docs/CASOS_LIMITE.md` | Parcial |
 | RF-18 | No invención de información | Tools contra SQLite, IDs exigidos y verificados, guardrail de precios y stock con reintento y fallback | `test_guardrails.py`, `test_agent.py` | Hecho |
 
 ### Requerimientos no funcionales
@@ -841,8 +841,8 @@ representativos.
 | Audio vacío o ininteligible (CL-22) | 422 con mensaje en español; no se manda nada al chat. | `api/voice.py` | `test_api_voice.py` |
 | Excel inválido al arrancar (CL-26) | El backend no arranca con datos a medias; el error dice qué hoja, fila o columna falla. | `seed/loader.py` | `test_loader.py`, `test_seed.py` |
 
-Los 10 casos que quedan parciales están implementados pero con algún tramo sin test automático (por ejemplo, la UI de
-cantidad inválida, el reintento en el modal o la concurrencia real del último stock).
+Los 2 casos que quedan parciales están implementados pero con algún tramo sin test automático: la UI ante una
+cantidad inválida (CL-05) y la concurrencia real del último stock (CL-11).
 
 ---
 

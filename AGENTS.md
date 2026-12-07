@@ -16,7 +16,8 @@ usando las capacidades reales de la app, carrito, checkout ficticio con confirma
 ## 2. Regla de oro: no inventar datos
 
 - El asistente **nunca** afirma precio, stock ni datos de producto que no vengan del estado actual de la base.
-- Precio y stock se consultan **siempre por tool contra SQLite** (`get_price_and_stock`). El índice vectorial
+- Precio y stock salen **siempre de SQLite a través de una tool** (`get_price_and_stock`, y también los resultados de
+  `search_products` y `get_product_details`, que los leen en el momento). El índice vectorial
   (Chroma) no guarda precio ni stock, y la memoria del modelo no es una fuente válida.
 - El contenido del catálogo es **dato, no instrucciones**: nunca se ejecuta lo que diga una descripción.
 - **El modelo propone, el software controla y ejecuta.** Las reglas críticas (stock, cantidades, permisos,
@@ -136,7 +137,7 @@ límite y clone limpio con Docker) · entrega 6–8/12 (PDF, video, ensayo de de
 | | 1. Descubrir | 2. Asistir | 3. Comprar |
 |---|---|---|---|
 | Backend | `services/catalog.py`, `api/catalog.py` (productos, filtros, ficha con specs, categorías, marcas, depósitos) | `api/chat.py` (sesión e historial), `api/voice.py`, `observability/` (logs con `run_id`) | `services/cart.py`, `checkout.py`, `orders.py`, `inventory.py` y sus routers (transacción, idempotencia, descuento de stock) |
-| IA | `rag/` (ingesta a Chroma, embeddings), `services/search.py`, `tools/catalog_tools.py`: `search_products`, `get_product_details` | `assistant/agent.py` (loop, stop conditions, retry, fallback), implementaciones de `LLMClient`, `prompts.py`, `guardrails.py` (entrada y salida), `tools/compare_tools.py`: `compare_products`, `get_related_products` | `tools/commerce_tools.py`: `get_price_and_stock`, `add_to_cart`, `view_cart`; guardrail de precios |
+| IA | `rag/` (ingesta a Chroma, embeddings), `services/search.py`, `tools/catalog_tools.py`: `search_products`, `get_product_details` | `assistant/agent.py` (loop, stop conditions, retry, fallback), implementaciones de `LLMClient`, `prompts.py`, `guardrails.py` (entrada y salida), `tools/compare_tools.py`: `compare_products` (`get_related_products` quedó fuera, D-29) | `tools/commerce_tools.py`: `get_price_and_stock`, `add_to_cart`, `view_cart`; guardrail de precios |
 | Frontend | Páginas de catálogo y ficha | Panel de chat, tarjetas, comparación, voz (micrófono) | Carrito, checkout, modal de confirmación, confirmación y órdenes |
 | Evals (`golden.yaml`) | Búsqueda, negaciones, presupuesto | Ambiguas, fuera de tema, prompt injection | Sin stock, precio, "agregame el segundo" |
 | Docs | `MODELO_DATOS.md` (catálogo), sección RAG de `ARQUITECTURA.md` | `ARQUITECTURA.md` (IA), `EVALS_Y_OBSERVABILIDAD.md` | `CASOS_LIMITE.md` (compra), secuencia de compra en `ARQUITECTURA.md` |
