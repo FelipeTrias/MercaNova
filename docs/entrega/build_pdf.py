@@ -2,7 +2,7 @@
 
 Uso (desde la raíz del repo):  python docs/entrega/build_pdf.py
 
-- Renderiza el Markdown con marked.js y los diagramas ```mermaid``` con mermaid.js (CDN), e imprime a A4 con
+- Renderiza el Markdown con marked.js y los diagramas ```mermaid``` con mermaid.js (CDN), e imprime en tamaño carta (formato de informe ORT) con
   Edge o Chrome en modo headless. Necesita conexión a internet para bajar las dos librerías.
 - `[[CAPTURA: id | Pie]]` se reemplaza por `capturas/<id>.png` si existe; si no, por un recuadro marcado.
 - `[[PENDIENTE: texto]]` se resalta en amarillo para que no se escape al PDF final.
@@ -36,18 +36,26 @@ PENDING_RE = re.compile(r"\[\[PENDIENTE:\s*(.+?)\]\]")
 TEMPLATE = """<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><title>MercaNova — Documento técnico</title>
 <style>
-@page { size: A4; margin: 18mm 16mm 18mm 16mm; }
-body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; color: #1d2433; }
-h1 { font-size: 20pt; color: #14213d; border-bottom: 2px solid #14213d; padding-bottom: 4px; margin-top: 28px;
-     break-before: page; }
-h1:first-of-type { break-before: avoid; }
-h2 { font-size: 14pt; color: #14213d; margin-top: 22px; break-after: avoid; }
-h3 { font-size: 11.5pt; color: #2b3a5c; margin-top: 16px; break-after: avoid; }
+@page { size: letter; margin: 0.7in 0.8in 0.65in 0.8in;
+        @bottom-right { content: counter(page); font-family: Arial, sans-serif; font-size: 9pt; color: #444; } }
+@page :first { @bottom-right { content: none; } }
+body { font-family: Arial, sans-serif; font-size: 11pt; line-height: 1.4; color: #000; }
+.cover { text-align: center; font-family: "Times New Roman", Times, serif; font-weight: bold; break-after: page; }
+.cover-logo { width: 10.5cm; margin: 0 auto 6px; display: block; }
+.cover-big { font-size: 26pt; margin: 0 0 18px; line-height: 1.2; }
+.cover-req { font-size: 20pt; margin: 30px 0 0; line-height: 1.25; }
+.cover-sub { font-size: 18pt; margin: 28px 0 36px; line-height: 1.25; }
+.cover-names { font-size: 18pt; line-height: 1.5; margin: 0 0 40px; }
+.cover-meta { font-size: 12pt; font-weight: normal; line-height: 1.5; margin: 0; }
+h1 { font-size: 20pt; color: #000; margin-top: 24px; }
+h2 { font-size: 16pt; color: #000; margin-top: 22px; break-after: avoid; }
+h3 { font-size: 12pt; color: #000; margin-top: 16px; break-after: avoid; }
 p, li { orphans: 3; widows: 3; }
 table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 9pt; break-inside: auto; }
-th { background: #14213d; color: #fff; text-align: left; padding: 5px 6px; }
+th { background: #e6e6e6; color: #000; text-align: left; padding: 5px 6px; }
 td { border-bottom: 1px solid #d5dae3; padding: 4px 6px; vertical-align: top; }
 tr { break-inside: avoid; }
+td:first-child { white-space: nowrap; }
 code { font-family: Consolas, monospace; font-size: 9pt; background: #f1f3f7; padding: 0 3px; border-radius: 3px; }
 pre { background: #f1f3f7; padding: 8px 10px; border-radius: 4px; font-size: 8.5pt; white-space: pre-wrap;
       break-inside: avoid; }
@@ -55,12 +63,12 @@ pre code { background: none; padding: 0; }
 blockquote { border-left: 3px solid #8aa1c9; margin: 10px 0; padding: 2px 12px; color: #3c4a66; background: #f6f8fb; }
 .mermaid { text-align: center; margin: 12px 0; break-inside: avoid; }
 .mermaid svg { max-width: 100%; height: auto; }
-@page wide { size: A4 landscape; margin: 12mm; }
+@page wide { size: letter landscape; margin: 12mm; }
 .mermaid.wide { page: wide; }
 .mermaid.wide svg { max-height: 175mm; }
 figure { margin: 14px 0; text-align: center; break-inside: avoid; }
 figure img { max-width: 100%; max-height: 120mm; border: 1px solid #d5dae3; }
-figcaption { font-size: 9pt; color: #5a6680; margin-top: 4px; }
+figcaption { font-size: 9pt; color: #333; font-style: italic; margin-top: 4px; }
 .missing { border: 2px dashed #c0392b; color: #c0392b; padding: 28px; font-weight: 600; }
 .pending { background: #fff3a3; color: #7a5b00; padding: 0 4px; font-weight: 600; }
 </style></head>

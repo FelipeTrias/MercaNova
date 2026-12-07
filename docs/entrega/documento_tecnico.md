@@ -1,18 +1,12 @@
-# MercaNova — AI Shopping Assistant
-
-## Documento técnico del Obligatorio 2
-
-**Materia:** Sistemas de Soporte de Decisión
-**Carrera:** Licenciatura en Sistemas — Universidad ORT Uruguay
-**Grupo:** N8A/N8B
-**Fecha:** 08/12/2026
-**Repositorio:** <https://github.com/FelipeTrias/MercaNova>
-
-**Integrantes:**
-
-[[PENDIENTE: nombre completo y número de estudiante de cada integrante]]
-
----
+<section class="cover">
+<img class="cover-logo" src="logo_ort.png" alt="Universidad ORT Uruguay">
+<p class="cover-big">Facultad de Ingeniería</p>
+<p class="cover-big">Sistemas de Soporte de Decisión</p>
+<p class="cover-req">Entregado como requisito para la obtención del título de Licenciado en Sistemas</p>
+<p class="cover-sub">Obligatorio 2 — MercaNova: AI Shopping Assistant<br>Documento técnico</p>
+<p class="cover-names">Felipe Trias - 273743<br>Gonzalo Siuciak - 267126<br>Tiago Abenante - 298728</p>
+<p class="cover-meta">Grupo N8A/N8B · 08/12/2026<br>Repositorio: https://github.com/FelipeTrias/MercaNova</p>
+</section>
 
 ## Índice
 
