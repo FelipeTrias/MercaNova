@@ -18,6 +18,7 @@ from app.assistant.llm_ollama import WARM_UP_TIMEOUT_SECONDS, warm_up_llm
 from app.assistant.tools import build_registry, model_tool_schemas
 from app.assistant.tools.base import ToolRegistry
 from app.config import Settings
+from app.ollama_models import wait_for_models
 from app.rag.ingest import warm_up_embeddings
 
 logger = logging.getLogger("mercanova.warm_up")
@@ -40,9 +41,17 @@ def prime_prompt_cache(llm: LLMClient, registry: ToolRegistry) -> bool:
     return True
 
 
+# Espera a que el modelo esté descargado: en un clone limpio ollama-init tardó entre 26 y 92 min (D-41).
+def _wait_for_model(settings: Settings, model: str) -> None:
+    wait_for_models(settings.ollama_base_url, [model], warn_after_seconds=settings.ollama_models_warn_seconds)
+
+
 # Punto de entrada del hilo de precarga (main.py).
 def warm_up_assistant(settings: Settings) -> None:
-    """Carga el modelo de chat, su prompt y el modelo de embeddings, en ese orden."""
+    """Carga el modelo de chat, su prompt y el modelo de embeddings, en ese orden, cuando ya están descargados."""
+    if settings.llm_provider == "ollama":
+        _wait_for_model(settings, settings.llm_model)
     if warm_up_llm(settings):
         prime_prompt_cache(create_llm_client(settings), build_registry())
+    _wait_for_model(settings, settings.embedding_model)
     warm_up_embeddings()

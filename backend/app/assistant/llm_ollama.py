@@ -23,7 +23,8 @@ OLLAMA_NUM_CTX = 8192
 OLLAMA_TEMPERATURE = 0.0
 # Cargar qwen2.5:7b en frío tarda ~78 s en una GTX 1650 (más en CPU): la precarga tiene su propio timeout, más largo
 # que el de cada pregunta (D-32).
-WARM_UP_TIMEOUT_SECONDS = 300.0
+# La precarga corre en un hilo aparte: en CPU cargar qwen en frío pasó los 300 s, y si se corta Ollama cancela la carga.
+WARM_UP_TIMEOUT_SECONDS = 1800.0
 
 
 class OllamaClient:
