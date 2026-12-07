@@ -28,10 +28,14 @@ class Embedder(Protocol):
 class OllamaEmbedder:
     """Embedder sobre la API de Ollama."""
 
-    def __init__(self, base_url: str, model: str, timeout_seconds: float = 60.0) -> None:
+    def __init__(self, base_url: str, model: str, timeout_seconds: float = 60.0, *, keep_alive: str | None = None, use_gpu: bool = True) -> None:
         if not model.strip():
             raise EmbeddingError("EMBEDDING_MODEL está vacío. Configuralo en .env (ver .env.example).")
         self.model = model
+        self.keep_alive = keep_alive
+        # En CPU (num_gpu=0) bge-m3 no compite por la VRAM con el modelo de chat: con una GPU chica, cargarlo en la GPU
+        # desalojaba a qwen y la pregunta siguiente lo recargaba (D-32).
+        self._options = None if use_gpu else {"num_gpu": 0}
         self._client = ollama.Client(host=base_url, timeout=timeout_seconds)
 
     # Calcula los embeddings en lotes; cualquier falla de Ollama se convierte en EmbeddingError.
@@ -43,7 +47,7 @@ class OllamaEmbedder:
         for start in range(0, len(texts), EMBED_BATCH_SIZE):
             batch = list(texts[start : start + EMBED_BATCH_SIZE])
             try:
-                response = self._client.embed(model=self.model, input=batch)
+                response = self._client.embed(model=self.model, input=batch, options=self._options, keep_alive=self.keep_alive)
             except Exception as error:  # noqa: BLE001  (conexión, timeout, modelo inexistente: todo es "no disponible")
                 raise EmbeddingError(f"No se pudieron calcular embeddings con '{self.model}' en Ollama. Verificá que Ollama esté levantado y el modelo descargado.") from error
             vectors.extend([list(map(float, vector)) for vector in response.embeddings])

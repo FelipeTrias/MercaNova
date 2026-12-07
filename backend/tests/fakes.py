@@ -27,9 +27,16 @@ class FakeLLM:
         tools: list[dict[str, Any]] | None = None,
         response_schema: dict[str, Any] | None = None,
         timeout_seconds: float | None = None,
+        max_output_tokens: int | None = None,
     ) -> LLMResponse:
         self.calls.append(
-            {"messages": list(messages), "tools": tools, "response_schema": response_schema, "timeout_seconds": timeout_seconds}
+            {
+                "messages": list(messages),
+                "tools": tools,
+                "response_schema": response_schema,
+                "timeout_seconds": timeout_seconds,
+                "max_output_tokens": max_output_tokens,
+            }
         )
         if not self._script:
             raise AssertionError("FakeLLM se quedó sin respuestas guionadas: el agente llamó al modelo más veces de lo esperado.")

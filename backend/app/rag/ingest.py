@@ -24,6 +24,7 @@ from app.rag.embeddings import Embedder, EmbeddingError, OllamaEmbedder
 from app.rag.vector_store import ProductVectorStore, VectorStoreError, open_persistent_store
 
 logger = logging.getLogger("mercanova.rag")
+EMBEDDINGS_WARM_UP_TIMEOUT_SECONDS = 300.0
 
 BACKGROUND_MAX_ATTEMPTS = 40
 BACKGROUND_RETRY_SECONDS = 15.0
@@ -50,10 +51,19 @@ class IngestResult:
 @lru_cache
 def get_search_index() -> SearchIndex:
     """Devuelve el SearchIndex con OllamaEmbedder y el store persistente en CHROMA_PATH."""
+    return SearchIndex(embedder=default_embedder(), store=open_persistent_store(get_settings().chroma_path))
+
+
+# Embedder de la configuración, sin abrir Chroma (la precarga no tiene que competir con la indexación por el store).
+def default_embedder(timeout_seconds: float | None = None) -> OllamaEmbedder:
+    """Devuelve el OllamaEmbedder con el modelo, keep_alive y dispositivo de la configuración."""
     settings = get_settings()
-    return SearchIndex(
-        embedder=OllamaEmbedder(settings.ollama_base_url, settings.embedding_model, timeout_seconds=settings.llm_timeout_seconds),
-        store=open_persistent_store(settings.chroma_path),
+    return OllamaEmbedder(
+        settings.ollama_base_url,
+        settings.embedding_model,
+        timeout_seconds=timeout_seconds or settings.llm_timeout_seconds,
+        keep_alive=settings.llm_keep_alive,
+        use_gpu=settings.embedding_use_gpu,
     )
 
 
@@ -103,6 +113,23 @@ def index_with_retries(
             sleep(retry_seconds)
     logger.error("El índice RAG no se pudo construir después de %s intentos: la búsqueda usa texto simple.", max_attempts)
     return result
+
+
+# Carga el modelo de embeddings con una consulta de prueba: la primera búsqueda no paga la carga (~45 s en frío, D-32).
+def warm_up_embeddings(embedder: Embedder | None = None) -> bool:
+    """Devuelve True si el modelo respondió. Nunca lanza: sin embeddings la búsqueda usa texto simple.
+
+    Usa un embedder propio y no `get_search_index()`: abrir Chroma desde dos hilos a la vez (este y la indexación)
+    rompe el cliente de Chroma (`KeyError` con la ruta del store) y las dos cosas fallan.
+    """
+    try:
+        # Timeout propio: cargar bge-m3 en frío mientras se carga el modelo de chat tarda más que una consulta (~50 s).
+        (embedder or default_embedder(timeout_seconds=EMBEDDINGS_WARM_UP_TIMEOUT_SECONDS)).embed(["warm up"])
+    except EmbeddingError as error:
+        logger.warning("No se pudo precargar el modelo de embeddings: %s", error)
+        return False
+    logger.info("Modelo de embeddings precargado.")
+    return True
 
 
 # Lanza la indexación en segundo plano para no demorar el arranque de la API.

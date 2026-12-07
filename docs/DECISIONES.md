@@ -596,3 +596,29 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   El `max_price` inventado sigue dependiendo del modelo: si vuelve a aparecer, validar en el loop que el usuario haya
   dado un número. Completar la comparación en código detecta el pedido por palabra ("compar"): "no quiero comparar,
   recomendame dos" se convertiría en comparación (se muestra la tabla de más, no se pierde ni inventa un dato).
+
+## D-32 · Precarga del asistente al arrancar, embeddings en CPU y tope de tokens en la fase de tools
+
+- **Fecha:** 2026-12-06 · **Estado:** Vigente · **Relacionado:** D-21, D-22, D-26, RNF de latencia,
+  `assistant/warm_up.py`, `assistant/llm_ollama.py`, `rag/embeddings.py`, `assistant/agent.py`
+- **Problema:** con el stack recién levantado (GTX 1650 de 4 GB), la primera pregunta fallaba siempre. Midiendo el
+  turno en Docker aparecieron cuatro costos: (1) cargar qwen tardaba 40-80 s y el timeout por llamada es 60 s;
+  (2) cargar bge-m3 para la búsqueda tardaba ~45 s y, en la GPU, desalojaba a qwen, que se volvía a cargar en la
+  llamada siguiente; (3) en la fase de tools qwen a veces escribía la respuesta entera (~300 tokens a 6 tokens/s) en vez
+  de pedir una tool o decir LISTO, y la llamada cortaba a los 60 s; (4) sin caché, leer el system prompt y los schemas
+  de las tools (~1500 tokens) hacía que la primera pregunta tardara ~150 s contra ~40 s de la segunda.
+- **Alternativas:** (a) subir los timeouts (por llamada y por turno); (b) atacar cada costo: precargar al arrancar,
+  separar los modelos de dispositivo y acotar la salida donde no hace falta; (c) un modelo más chico.
+- **Decisión:** (b). Un hilo al arrancar (`warm_up_assistant`) carga qwen con el mismo `num_ctx` que el chat (si cambia,
+  Ollama lo recarga), manda el system prompt y las tools generando 1 token para dejarlos en la caché del prefijo, y
+  después carga bge-m3. Los dos modelos quedan cargados `LLM_KEEP_ALIVE` (24 h) en vez de los 5 min de Ollama.
+  bge-m3 corre en CPU (`num_gpu=0`): conviven sin desalojarse y una consulta tarda ~0,2 s. La fase de tools tiene un
+  tope de 128 tokens de salida (alcanza para tool calls, LISTO o el JSON directo); la respuesta final sigue con 400.
+- **Justificación:** subir timeouts solo hace esperar más al usuario y no cumple la latencia; un modelo más chico elige
+  peor las tools (D-20). Cada medida se probó en Docker reiniciando Ollama: la carga en el orden inverso (bge-m3 antes que
+  qwen) hacía que Ollama desalojara a bge-m3, y precargar bge-m3 junto con la indexación desde dos hilos rompía el
+  cliente de Chroma, por eso la precarga usa un embedder propio y corre en un solo hilo, en ese orden.
+- **Trade-offs:** el backend tarda unos minutos más en estar "listo para el chat" después de levantar (la API responde
+  igual desde el principio); los modelos ocupan memoria todo el día; la indexación inicial de 360 productos con bge-m3
+  en CPU es más lenta. El tope de 128 tokens corta la respuesta si el modelo la escribe en la fase de tools: el agente
+  la pide de nuevo en la llamada final (una llamada más, ~15-30 s, en vez de esperar 60 s). Revisar si cambia la GPU.

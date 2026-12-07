@@ -8,7 +8,8 @@ import httpx
 import pytest
 
 from app.assistant.llm_client import LLMError, LLMMessage, RetryingLLMClient, ToolCall
-from app.assistant.llm_ollama import OLLAMA_NUM_CTX, OllamaClient
+from app.assistant.llm_ollama import OLLAMA_NUM_CTX, OllamaClient, warm_up_llm
+from app.config import Settings
 
 Handler = Callable[[httpx.Request], httpx.Response]
 SEARCH_TOOL = {"type": "function", "function": {"name": "search_products", "description": "Busca productos.", "parameters": {"type": "object"}}}
@@ -148,6 +149,78 @@ def test_modelo_no_descargado_no_se_reintenta_y_dice_como_instalarlo() -> None:
         _client(handler).chat([LLMMessage(role="user", content="hola")])
 
     assert not error.value.retryable
+
+
+# Carga en frío: qwen tarda ~78 s en cargarse en la GTX 1650 y el timeout por llamada es 60 s, así que la primera
+# pregunta después de levantar el stack fallaba. El modelo se precarga al arrancar y queda cargado (keep_alive).
+def test_chat_pide_mantener_el_modelo_cargado() -> None:
+    requests: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        return _ok({"role": "assistant", "content": "hola"})
+
+    client = OllamaClient(model="qwen2.5:7b", base_url="http://ollama-test:11434", timeout_seconds=30, transport=httpx.MockTransport(handler), keep_alive="24h")
+    client.chat([LLMMessage(role="user", content="hola")])
+
+    assert requests[0]["keep_alive"] == "24h"
+
+
+def test_tope_de_tokens_por_llamada_reemplaza_al_del_cliente() -> None:
+    requests: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        return _ok({"role": "assistant", "content": "LISTO"})
+
+    client = _client(handler)
+    client.chat([LLMMessage(role="user", content="hola")], max_output_tokens=128)
+    client.chat([LLMMessage(role="user", content="hola")])
+
+    assert [r["options"]["num_predict"] for r in requests] == [128, 400]
+
+
+def test_warm_up_carga_el_modelo_con_el_mismo_contexto_sin_generar() -> None:
+    requests: list[tuple[str, dict[str, Any]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"model": "qwen2.5:7b", "created_at": "2026-12-06T12:00:00Z", "response": "", "done": True, "done_reason": "load"})
+
+    client = OllamaClient(model="qwen2.5:7b", base_url="http://ollama-test:11434", timeout_seconds=30, transport=httpx.MockTransport(handler), keep_alive="24h")
+    seconds = client.warm_up(timeout_seconds=300)
+
+    path, body = requests[0]
+    assert path == "/api/generate"
+    assert body["model"] == "qwen2.5:7b"
+    assert not body.get("prompt")  # sin prompt: Ollama solo carga el modelo
+    assert body["options"]["num_ctx"] == OLLAMA_NUM_CTX  # con otro num_ctx, Ollama lo recarga en la primera pregunta
+    assert body["keep_alive"] == "24h"
+    assert seconds >= 0
+
+
+def test_warm_up_con_ollama_caido_lanza_error_accionable() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    with pytest.raises(LLMError, match="No se pudo conectar con Ollama"):
+        _client(handler).warm_up(timeout_seconds=5)
+
+
+def test_precarga_al_arrancar_usa_la_configuracion_y_no_rompe_si_falla() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        raise httpx.ConnectError("connection refused", request=request)
+
+    transport = httpx.MockTransport(handler)
+    ollama_settings = Settings(llm_provider="ollama", ollama_base_url="http://ollama-test:11434", llm_keep_alive="24h")
+    openai_settings = Settings(llm_provider="openai")
+
+    assert warm_up_llm(ollama_settings, transport=transport) is False  # Ollama caído: se loguea y la app arranca igual
+    assert warm_up_llm(openai_settings, transport=transport) is False  # OpenAI no necesita precarga
+    assert calls == ["/api/generate"]
 
 
 def test_error_500_es_transitorio_y_400_no() -> None:
