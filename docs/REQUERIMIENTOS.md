@@ -3,7 +3,7 @@
 Cada requerimiento de la letra → dónde está implementado → qué test lo cubre → estado.
 **Se actualiza al cerrar cada etapa, y cada recorrido actualiza sus filas** (regla de `AGENTS.md`).
 
-Estados: **Completo** (implementado y con test) · **Parcial** (implementado en parte o sin test) · **Pendiente**.
+Estados: **Completo** o **Hecho** (implementado y con test; son sinónimos) · **Parcial** (implementado en parte o sin test) · **Pendiente**.
 Recorridos: **D** = Descubrir · **A** = Asistir · **C** = Comprar · **Base** = base común · **Todos**.
 
 Última actualización: **Integración (Comprar, Chat, guardrails, voz y runner de evals)** — 2026-12-06.
@@ -28,8 +28,8 @@ Recorridos: **D** = Descubrir · **A** = Asistir · **C** = Comprar · **Base** 
 | RF-14 | Orden con identificador | C | `orders.order_number` (`MN-ORD-000123`); pantalla de confirmación y detalle (`OrderDetailPage`) | `test_orders.py`, `test_api_commerce.py`, `OrdersPage.test.tsx` | Hecho |
 | RF-15 | Actualización de estado | C | Hecho: descuento con UPDATE condicional por depósito dentro de la transacción de la orden (D-13, D-27) | `test_orders.py`, `test_inventory.py` | Hecho |
 | RF-16 | Historial de órdenes | C | `GET /api/orders` y `/api/orders/{n}` por sesión, sin email; página `OrdersPage` | `test_orders.py::test_historial_y_detalle_por_sesion`, `test_api_commerce.py`, `OrdersPage.test.tsx` | Hecho |
-| RF-17 | Casos límite | Todos | Ver [`CASOS_LIMITE.md`](CASOS_LIMITE.md), incluidos los cambios de categoría, el presupuesto de la laptop gamer más barata y las ubicaciones sin depósito identificado (CL-18l a CL-18n). | `test_api_chat.py`, `test_search.py` · golden `cambio-monitor-a-mouse`, `cambio-mouse-a-computadora`, `laptop-gamer-mas-barata-con-tope`, `stock-ubicacion-no-identificada` | Parcial |
-| RF-18 | No invención de información | A + C | Tools contra SQLite; validación de IDs, montos y cantidades, más consultas directas de ciertas especificaciones. Las recomendaciones se verifican contra la categoría solicitada y la ficha debe respaldar el uso gaming en laptops, también después de una reparación. | `test_llm_contract.py`, `test_agent.py`, `test_guardrails.py`, `test_chat_responde_multipoint_del_producto_pedido`, `test_laptop_gamer_revalida_categoria_y_uso_despues_de_reparar` · golden `guard-price-grounding`, `nimbus-multipoint` | Parcial |
+| RF-17 | Casos límite | Todos | Ver [`CASOS_LIMITE.md`](CASOS_LIMITE.md): 24 de 26 cubiertos con test y 2 parciales (CL-05 y CL-11), ninguno pendiente | Ver `CASOS_LIMITE.md` | Parcial |
+| RF-18 | No invención de información | A + C | Tools contra SQLite; `AssistantReply` sin campos de precio; `intent=recommend` exige IDs y se detectan productos recomendados sin ID (D-23). Guardrail de salida: IDs existentes/activos, precios y stock contra las tools, un reintento y fallback (D-29). Tarjetas del chat con datos de la API (PR D) | `test_llm_contract.py`, `test_agent.py`, `test_guardrails.py`, `test_api_chat.py`, golden `guard-price-grounding` | Hecho |
 
 ## Requerimientos no funcionales
 
@@ -39,7 +39,7 @@ Recorridos: **D** = Descubrir · **A** = Asistir · **C** = Comprar · **Base** 
 | RNF-02 | Docker | Todos | `docker-compose.yml`, Dockerfiles, volúmenes `backend-data`, `ollama-models` y `whisper-models`; `docker-compose.gpu.yml` opcional (Ollama en GPU NVIDIA) | Healthchecks de `ollama` y `backend`; `ollama ps` muestra 100 % GPU con el override | Parcial |
 | RNF-03 | Configuración por entorno | Base + A | `app/config.py`, `.env.example` (incluye `LLM_TIMEOUT_SECONDS`, `LLM_MAX_ATTEMPTS`), `.gitignore` | `test_health.py::test_settings_*`, `test_llm_retry.py::test_factory_*` | Completo |
 | RNF-04 | Robustez | Todos | `DomainError` + handlers, `ToolRegistry.execute` nunca lanza, rollback del seed, CHECK de stock; en el agente: retry del LLM y de tools de lectura, stop conditions, guardrails y fallback seguro; voz con errores 413/415/422/503 | `test_api_errors.py`, `test_tool_registry.py`, `test_seed.py`, `test_agent.py`, `test_guardrails.py`, `test_api_voice.py`, `App.test.tsx` | Completo |
-| RNF-05 | Testing | Todos | pytest + Vitest, CI en cada PR (D-14), fixtures compartidas, `FakeLLM`; evals contra el LLM real con `tests/evals/run.py` (a mano) | CI: 348 tests backend, 55 frontend | Parcial |
+| RNF-05 | Testing | Todos | pytest + Vitest, CI en cada PR (D-14), fixtures compartidas, `FakeLLM`; evals contra el LLM real con `tests/evals/run.py` (a mano) | CI: 387 tests backend, 55 frontend; evals: 77,8 % task success, 100 % grounding | Parcial |
 | RNF-06 | Mantenibilidad | Todos | Capas y archivos por recorrido (`AGENTS.md`), `DECISIONES.md`, `mercanova-code-review` | Revisión cruzada de PRs | Parcial |
 | RNF-07 | Reproducibilidad | Todos | `uv.lock`, `package-lock.json`, imágenes con versión fija, seed idempotente | Prueba desde un clone limpio (integración) | Parcial |
 

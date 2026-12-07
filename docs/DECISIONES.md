@@ -298,7 +298,7 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
 
 ## D-21 · Timeouts del turno (150 s) y por llamada (60 s) medidos en CPU, y modelo en memoria 30 min
 
-- **Fecha:** 2026-11-25 · **Estado:** Vigente (actualizada el 2026-11-26) · **Relacionado:** D-20, `AGENT_TIMEOUT_SECONDS`, `LLM_TIMEOUT_SECONDS`, `OLLAMA_KEEP_ALIVE`, `docker-compose.yml`, `frontend/nginx.conf`
+- **Fecha:** 2026-11-25 · **Estado:** Vigente (el tiempo en memoria pasó a 24 h en D-32) (actualizada el 2026-11-26) · **Relacionado:** D-20, `AGENT_TIMEOUT_SECONDS`, `LLM_TIMEOUT_SECONDS`, `OLLAMA_KEEP_ALIVE`, `docker-compose.yml`, `frontend/nginx.conf`
 - **Actualización 2026-11-26 (PR B) — valores finales: `AGENT_TIMEOUT_SECONDS=150` y `LLM_TIMEOUT_SECONDS=60`.** Con el loop
   real (D-22) el turno tiene 3 llamadas (tools, "LISTO", respuesta final estructurada). Medición final en CPU, 6 turnos en
   caliente: **promedio 40.2 s, peor 53.1 s, llamada individual más lenta 36.5 s, 6/6 terminados**. Cuentas:
