@@ -188,8 +188,38 @@ def test_chat_no_confunde_stock_total_con_stock_en_maldonado(chat_client: Any, d
     detail = client.get(f"/api/products/{product_id}").json()
     assert detail["available"] == 54
     assert next(w for w in detail["stock_by_warehouse"] if w["warehouse_id"] == warehouse.warehouse_id)["available"] == 0
-    response = client.post("/api/chat/stream", json={"session_id": SESSION, "message": "¿Hay stock del Vector Air 560 en Maldonado?"})
+    response = client.post("/api/chat/stream", json={"session_id": SESSION, "message": "Quiero consultar: ¿hay stock del Vector Air 560 en Maldonado?"})
     assert response.status_code == 200
     _, final = next(event for event in _events(response.text) if event[0] == "final")
     assert claim not in final["message"]
     assert "Disponibilidad por depósito" in final["message"]
+
+
+def test_chat_respeta_la_ficha_si_consultan_nimbus_para_el_avion(chat_client: Any, db_session: Session) -> None:
+    product = make_product(db_session, "MN-HDP-0015", name="Nimbus Quiet 453")
+    product.recommended_for = "music; travel"
+    product.not_recommended_for = "air travel"
+    db_session.commit()
+    client, _ = chat_client([
+        _detail(product.product_id),
+        FakeLLM.final(_reply(intent="recommend", message="El Nimbus Quiet 453 es ideal para viajar en avión.", recommended_product_ids=[product.product_id])),
+    ])
+    body = client.post("/api/chat", json={"session_id": SESSION, "message": "me recomendas el nimbus quiet 453 para usar en el avion?"}).json()
+    assert body["fallback"] is False and body["recommended_product_ids"] == []
+    assert "no lo recomienda para viajes en avión" in body["message"]
+
+
+@pytest.mark.parametrize("local_stock", [0, 3])
+def test_chat_resuelve_vector_560_y_lee_maldonado(chat_client: Any, db_session: Session, local_stock: int) -> None:
+    warehouse = make_warehouse(db_session, "WH-MAL-001")
+    warehouse.name = "MercaNova Maldonado"
+    warehouse.city = warehouse.department = "Maldonado"
+    make_product(db_session, "MN-HDP-0005", name="Vector Air 560", stock={warehouse.warehouse_id: local_stock, "WH-OTRO": 54})
+    db_session.commit()
+    client, _ = chat_client([FakeLLM.final(_reply(message="No encontramos el producto Vector 560."))])
+    response = client.post("/api/chat/stream", json={"session_id": SESSION, "message": "hay stock en maldonado de los vector 560?"})
+    assert response.status_code == 200
+    _, final = next(event for event in _events(response.text) if event[0] == "final")
+    assert "Vector Air 560" in final["message"] and "Maldonado" in final["message"]
+    assert ("No hay unidades" if not local_stock else "3 unidades") in final["message"]
+    assert final["recommended_product_ids"] == []
