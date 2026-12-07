@@ -9,6 +9,7 @@ Salida (CL-01, CL-18, RF-07, RF-18):
 - Cada monto en dólares del `message` tiene que coincidir con un número que devolvió una tool en el turno, con el
   precio actual o de lista de un producto citado, o con un número que escribió el usuario (su presupuesto).
 - Cada cantidad de unidades ("quedan 3 unidades") tiene que coincidir con un número que devolvió una tool.
+- No se permite inferir stock o retiro por depósito a partir del stock total.
 Si algo no cumple, el agente pide una corrección una vez; si sigue mal, responde con el fallback (D-29).
 """
 
@@ -21,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.assistant.schemas import AssistantReply
 from app.schemas.chat import MAX_CHAT_MESSAGE_CHARS
-from app.db.models import Product
+from app.db.models import Product, Warehouse
 from app.services.stock_rules import from_cents
 
 INJECTION_PATTERN = re.compile(
@@ -47,6 +48,9 @@ PRICE_TOLERANCE = 1.0  # el modelo puede redondear US$ 149,90 a "150 dólares"; 
 AMOUNT_KEY_PATTERN = re.compile(r"^(?!.*(?:_at$|date|percent)).*(?:price|total|amount|cost)", re.IGNORECASE)
 # "quedan 3 unidades", "hay 12 en stock", "5 disponibles", "3 units".
 STOCK_PATTERN = re.compile(r"\b(\d+)\s+(?:unidades|unidad|units?|en stock|disponibles?)\b", re.IGNORECASE)
+LOCAL_STOCK_WORDS = re.compile(r"\b(?:stock|disponib\w*|unidades?|quedan?|retiro|retir\w*|(?:lo|la|los|las) (?:hay|tienen?|tenemos|tenes)|available|pickup)\b")
+LOCAL_ANSWER_WORDS = re.compile(r"\b(?:si|no|hay|tenemos|quedan?)\b")
+WAREHOUSE_WORDS = re.compile(r"\b(?:depositos?|sucursales?|locales?|warehouses?)\b")
 
 
 @dataclass(frozen=True)
@@ -61,6 +65,7 @@ class OutputCheck:
     inactive_ids: list[str] = field(default_factory=list)  # existen pero no están a la venta (se quitan de recomendados)
     wrong_prices: list[str] = field(default_factory=list)  # montos del mensaje que no salieron de ningún dato
     wrong_stock: list[str] = field(default_factory=list)  # cantidades de unidades que no devolvió ninguna tool
+    unverified_local_stock: bool = False
 
     @property
     def problem(self) -> str | None:
@@ -74,6 +79,8 @@ class OutputCheck:
             parts.append(f"los montos {', '.join(self.wrong_prices)} no coinciden con ningún precio de las tools: usá el precio exacto que devolvió la tool o no lo menciones")
         if self.wrong_stock:
             parts.append(f"las cantidades {', '.join(self.wrong_stock)} no coinciden con el stock que devolvieron las tools: usá el número exacto o no lo menciones")
+        if self.unverified_local_stock:
+            parts.append("el stock total no prueba stock ni retiro por depósito; remití a Disponibilidad por depósito en la ficha sin afirmar disponibilidad local")
         return "; ".join(parts) or None
 
 
@@ -127,7 +134,34 @@ def _price_mentions(message: str) -> list[tuple[str, float]]:
     return mentions
 
 
-def check_output(db: Session, reply: AssistantReply, allowed_numbers: set[float], amounts: set[float] | None = None) -> OutputCheck:
+# Normaliza tildes y mayúsculas para comparar los nombres de los depósitos.
+def _normalized(text: str) -> str:
+    """Devuelve texto normalizado para detectar referencias al catálogo de depósitos."""
+    return "".join(ch for ch in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(ch))
+
+
+# Detecta stock local incluso si el modelo no menciona un número de unidades.
+def _claims_local_stock(db: Session, message: str) -> bool:
+    """Detecta declaraciones de disponibilidad que las tools de stock total no pueden verificar."""
+    text = _normalized(message)
+    if not LOCAL_STOCK_WORDS.search(text):
+        return False
+    # Indicar dónde mirar la ficha no es una afirmación de stock.
+    if WAREHOUSE_WORDS.search(text.replace("disponibilidad por deposito", "")):
+        return True
+    locations = {
+        _normalized(value.strip())
+        for row in db.execute(select(Warehouse.name, Warehouse.city, Warehouse.department))
+        for value in row
+        if value and value.strip()
+    }
+    return any(re.search(rf"(?<!\w){re.escape(location)}(?!\w)", text) for location in locations)
+
+
+def check_output(
+    db: Session, reply: AssistantReply, allowed_numbers: set[float],
+    amounts: set[float] | None = None, *, user_text: str = "",
+) -> OutputCheck:
     """Verifica IDs contra la base, precios contra montos del turno y stock contra los números de las tools.
 
     `amounts`: montos en dinero que devolvieron las tools más el presupuesto del usuario. Si se pasa, un precio solo
@@ -144,5 +178,17 @@ def check_output(db: Session, reply: AssistantReply, allowed_numbers: set[float]
     wrong = [text for text, value in _price_mentions(reply.message) if not any(abs(value - number) <= PRICE_TOLERANCE for number in known)]
     tool_numbers = set(allowed_numbers)
     wrong_stock = [match.group(0) for match in STOCK_PATTERN.finditer(reply.message) if float(match.group(1)) not in tool_numbers]
-    return OutputCheck(missing_ids=missing, inactive_ids=inactive, wrong_prices=list(dict.fromkeys(wrong)), wrong_stock=list(dict.fromkeys(wrong_stock)))
+    # Un «sí, hay» también afirma stock local si responde a una pregunta por un depósito.
+    response = _normalized(reply.message).replace("disponibilidad por deposito", "")
+    implicit_local_stock = bool(
+        (LOCAL_STOCK_WORDS.search(response) or LOCAL_ANSWER_WORDS.search(response))
+        and _claims_local_stock(db, user_text)
+    )
+    return OutputCheck(
+        missing_ids=missing,
+        inactive_ids=inactive,
+        wrong_prices=list(dict.fromkeys(wrong)),
+        wrong_stock=list(dict.fromkeys(wrong_stock)),
+        unverified_local_stock=implicit_local_stock or _claims_local_stock(db, reply.message),
+    )
 

@@ -16,7 +16,7 @@ from app.services.catalog import MAX_PRICE_FILTER, CatalogScope
 
 # Campos que ve el modelo (D-22). Se aplican a las claves de los dicts en cualquier nivel.
 SEARCH_MODEL_FIELDS = frozenset(
-    {"products", "product_id", "name", "brand", "category", "current_price", "available", "recommended_for", "not_recommended_for", "message"}
+    {"products", "product_id", "name", "brand", "category", "current_price", "available", "recommended_for", "not_recommended_for", "ranking", "message"}
 )
 MAX_EXCLUDED_BRANDS = 5
 DETAIL_MODEL_FIELDS = frozenset(
@@ -84,7 +84,8 @@ def make_catalog_tools(index_factory: Callable[[], SearchIndex] = get_search_ind
             }
             for hit in outcome.hits
         ]
-        result: dict[str, Any] = {"products": products, "semantic": outcome.semantic}
+        ranking = ("semantic" if outcome.semantic else "keyword") if args.sort == "relevance" else args.sort
+        result: dict[str, Any] = {"products": products, "semantic": outcome.semantic, "ranking": ranking}
         if not products:
             result["message"] = "No hay productos que cumplan esa búsqueda y esos filtros. Decíselo al usuario y sugerí ampliar el presupuesto o los filtros."
         return result
@@ -99,6 +100,7 @@ def make_catalog_tools(index_factory: Callable[[], SearchIndex] = get_search_ind
             description=(
                 "Busca productos del catálogo por necesidad o descripción y devuelve los 5 más adecuados con sus usos recomendados y no recomendados. "
                 "Usala cuando el usuario describe qué quiere comprar o pide opciones. Pasá el presupuesto en max_price. "
+            "ranking indica si se ordenó por similitud (semantic), palabras (keyword) o precio (price_asc/price_desc). "
                 "No la uses para ver la ficha de un producto que ya conocés: para eso está get_product_details."
             ),
             args_model=SearchProductsArgs,

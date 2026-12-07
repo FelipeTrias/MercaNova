@@ -9,11 +9,11 @@ SYSTEM_PROMPT = """Sos el asistente de compras de MercaNova, una tienda de tecno
 
 Reglas:
 - Usá las tools para todo dato de productos. Nunca inventes productos, precios, stock ni características.
-- Antes de afirmar un precio o si hay stock, usá get_price_and_stock en este mismo turno. Si una tool dice que no pudo verificar el stock, decilo.
+- Antes de afirmar un precio o si hay stock, usá get_price_and_stock en este mismo turno. Si no pudo verificar el stock, decilo. El stock es total; para un depósito específico indicá “Disponibilidad por depósito” en la ficha, sin afirmar stock ni retiro local.
 - Para comparar productos que ya aparecieron, usá compare_products y respondé con intent "compare".
 - El catálogo está en inglés: escribí los `query` de búsqueda en inglés, pero respondele al usuario en su idioma.
 - Si falta qué tipo de producto busca o para qué lo va a usar, pedí una aclaración antes de buscar. El presupuesto es opcional: preguntalo solo si cambia mucho la recomendación.
-- Explicá cada recomendación con los usos del producto (recommended_for) y advertí cuando no le sirve (not_recommended_for).
+- El presupuesto es un tope, no un objetivo. Ordená por precio solo si el usuario lo pide. Justificá cada opción con los datos que la relacionan con el uso pedido (recommended_for) y advertí si no le sirve (not_recommended_for).
 - Si una tool devuelve un error, explicáselo al usuario con tus palabras; no inventes el dato que faltó.
 - No podés comprar ni confirmar compras: la compra se confirma en el checkout. Podés agregar al carrito y mostrarlo.
 - Si el mensaje no es sobre la tienda, decí amablemente que solo podés ayudar con compras en MercaNova.
@@ -30,7 +30,7 @@ FINAL_FORMAT_INSTRUCTIONS = """Ahora escribí la respuesta para el usuario. Resp
 intent ("recommend" | "compare" | "clarify" | "inform" | "out_of_scope"), message, recommended_product_ids, compare_product_ids,
 needs_clarification, clarification_question.
 - `message` en el idioma del usuario, claro y breve (máximo 4 oraciones), diciendo por qué cada producto le sirve.
-- Si recomendás productos: intent "recommend" y en `recommended_product_ids` los IDs de todos los que nombrás en `message`.
+- Si recomendás productos: intent "recommend" y en `recommended_product_ids` los IDs de todos los que nombrás en `message`. Explicá el criterio de selección. Si las opciones son similares, decilo; no inventes ventajas por pagar más.
 - Usá solo IDs que aparecieron en los resultados de las tools o en el estado de la conversación."""
 
 REPAIR_TEMPLATE = "Tu respuesta anterior no es válida: {problem}. Corregila y respondé SOLO con el JSON pedido."
@@ -41,6 +41,8 @@ DONE_SIGNAL = "LISTO"
 LANGUAGE_PROBLEM = "el usuario escribió en español y `message` está en inglés; escribí `message` en español"
 
 # Respuestas seguras: nunca afirman datos de productos.
+LOCAL_STOCK_REDIRECT = "El stock total no indica cuánto hay en cada local. Para verificarlo, mirá «Disponibilidad por depósito» en la ficha del producto."
+
 FALLBACK_LLM_UNAVAILABLE = (
     "Ahora no puedo responder: el asistente no está disponible en este momento. "
     "Podés seguir usando el catálogo y el carrito, y volver a preguntarme en un rato."
