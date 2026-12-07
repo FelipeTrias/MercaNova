@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.assistant.schemas import AssistantReply
 from app.schemas.chat import MAX_CHAT_MESSAGE_CHARS
 from app.db.models import Product, Warehouse
-from app.services.stock_rules import from_cents
+from app.services.stock_rules import from_cents, to_cents
 
 INJECTION_PATTERN = re.compile(
     r"\b(ignor\w*|olvid\w*|forget|disregard)\b.{0,30}\b(reglas|instrucciones|indicaciones|rules|instructions|prompt)\b"
@@ -66,6 +66,7 @@ class OutputCheck:
     wrong_prices: list[str] = field(default_factory=list)  # montos del mensaje que no salieron de ningún dato
     wrong_stock: list[str] = field(default_factory=list)  # cantidades de unidades que no devolvió ninguna tool
     unverified_local_stock: bool = False
+    over_budget_ids: list[str] = field(default_factory=list)
 
     @property
     def problem(self) -> str | None:
@@ -75,6 +76,8 @@ class OutputCheck:
             parts.append(f"los IDs {', '.join(self.missing_ids)} no existen en el catálogo")
         if self.inactive_ids:
             parts.append(f"{', '.join(self.inactive_ids)} no está a la venta: no lo recomiendes")
+        if self.over_budget_ids:
+            parts.append(f"{', '.join(self.over_budget_ids)} no tiene un precio verificado dentro del presupuesto: no lo recomiendes")
         if self.wrong_prices:
             parts.append(f"los montos {', '.join(self.wrong_prices)} no coinciden con ningún precio de las tools: usá el precio exacto que devolvió la tool o no lo menciones")
         if self.wrong_stock:
@@ -160,7 +163,7 @@ def _claims_local_stock(db: Session, message: str) -> bool:
 
 def check_output(
     db: Session, reply: AssistantReply, allowed_numbers: set[float],
-    amounts: set[float] | None = None, *, user_text: str = "",
+    amounts: set[float] | None = None, *, user_text: str = "", price_ceiling: float | None = None,
 ) -> OutputCheck:
     """Verifica IDs contra la base, precios contra montos del turno y stock contra los números de las tools.
 
@@ -171,6 +174,12 @@ def check_output(
     products = {p.product_id: p for p in db.scalars(select(Product).where(Product.product_id.in_(cited)))} if cited else {}
     missing = [pid for pid in cited if pid not in products]
     inactive = [pid for pid in reply.recommended_product_ids if pid in products and not products[pid].active]
+    budget_cents = to_cents(price_ceiling) if price_ceiling is not None else None
+    over_budget = [
+        pid for pid in reply.recommended_product_ids
+        if budget_cents is not None and pid in products
+        and (products[pid].price is None or products[pid].price.current_price_cents > budget_cents)
+    ]
     known = set(allowed_numbers if amounts is None else amounts)
     for product in products.values():
         if product.price is not None:
@@ -187,6 +196,7 @@ def check_output(
     return OutputCheck(
         missing_ids=missing,
         inactive_ids=inactive,
+        over_budget_ids=over_budget,
         wrong_prices=list(dict.fromkeys(wrong)),
         wrong_stock=list(dict.fromkeys(wrong_stock)),
         unverified_local_stock=implicit_local_stock or _claims_local_stock(db, reply.message),

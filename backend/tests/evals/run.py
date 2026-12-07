@@ -128,7 +128,9 @@ def check_grounding(db: Session, case: dict[str, Any], message: str, recommended
         if constraints.get("category") and product.category != constraints["category"]:
             problems.append(f"{product_id} es {product.category}, no {constraints['category']}")
         price = _price(product)
-        if constraints.get("max_price") is not None and price is not None and price > constraints["max_price"] + PRICE_TOLERANCE:
+        if constraints.get("min_price") is not None and (price is None or price < constraints["min_price"]):
+            problems.append(f"{product_id} no llega al precio mínimo esperado de {constraints['min_price']}")
+        if constraints.get("max_price") is not None and (price is None or price > constraints["max_price"]):
             problems.append(f"{product_id} cuesta {price}, más que el presupuesto {constraints['max_price']}")
         if product.brand.name in (constraints.get("excluded_brands") or []):
             problems.append(f"{product_id} es de la marca excluida {product.brand.name}")
@@ -171,6 +173,9 @@ def check_expectations(expected: dict[str, Any], result: Any, calls: list[ToolCa
         problems.append(f"cart_updated={result.cart_updated}, se esperaba {expected['cart_updated']}")
     if expected.get("intent") and result.intent != expected["intent"]:
         problems.append(f"intent={result.intent}, se esperaba {expected['intent']}")
+    for phrase in expected.get("message_contains", []):
+        if phrase.casefold() not in result.message.casefold():
+            problems.append(f"falta en la respuesta: {phrase}")
     if expected.get("compare_count"):
         compared = [c for c in calls if c.name == "compare_products" and c.ok]
         count = len((compared[-1].data or {}).get("products", [])) if compared else 0
@@ -200,7 +205,7 @@ def run_agent_case(case: dict[str, Any], agent: ShoppingAgent, registry: Recordi
         result = agent.run_turn(db, session_id, case["input"])
         out.seconds = round(time.perf_counter() - started, 2)
         calls = list(registry.calls)
-        out.tools = [c.name for c in calls]
+        out.tools = list(result.tools_used)
         out.message, out.intent, out.recommended = result.message, result.intent, result.recommended_product_ids
         out.fallback, out.stop_reason = result.fallback, str(result.stop_reason)
         out.input_tokens, out.output_tokens = result.input_tokens, result.output_tokens

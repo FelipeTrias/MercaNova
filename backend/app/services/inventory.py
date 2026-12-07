@@ -11,8 +11,9 @@ from sqlalchemy import case, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.db.models import InventoryItem, Price, Product
+from app.db.models import InventoryItem, Price, Product, Warehouse
 from app.errors import ConflictError, NotFoundError
+from app.schemas.catalog import WarehouseStockOut
 from app.services.stock_rules import DATASET_STATUS_LABELS, LOW_STOCK_MAX, StockStatus, stock_status
 
 
@@ -100,6 +101,23 @@ def get_product_stock(
         list_price_cents=price.list_price_cents,
         available=available,
     )
+
+
+# Lista los depósitos habilitados con unidades locales de este producto.
+def pickup_locations(db: Session, product_id: str) -> list[WarehouseStockOut]:
+    """Lee las opciones de retiro inmediato de SQLite."""
+    if not product_id.strip():
+        raise ValueError("product_id no puede estar vacío.")
+    rows = db.execute(
+        select(Warehouse, InventoryItem.available_qty)
+        .join(InventoryItem, InventoryItem.warehouse_id == Warehouse.warehouse_id)
+        .where(InventoryItem.product_id == product_id, InventoryItem.available_qty > 0, Warehouse.pickup_enabled.is_(True))
+        .order_by(Warehouse.name, Warehouse.warehouse_id)
+    )
+    return [
+        WarehouseStockOut(warehouse_id=w.warehouse_id, warehouse_name=w.name, available=available, pickup_enabled=w.pickup_enabled)
+        for w, available in rows
+    ]
 
 
 # Orden de los depósitos para descontar (D-13): retiro → primero el elegido; después, los de más disponible.

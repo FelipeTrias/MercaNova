@@ -7,6 +7,7 @@ from app.rag.ingest import ingest_catalog
 from app.services.catalog import CatalogError, CatalogScope
 from app.services.search import search_products
 from tests.catalog_data import seed_small_catalog
+from tests.factories import make_product
 from tests.rag_fakes import BrokenEmbedder, BrokenStore, memory_index
 
 
@@ -25,6 +26,28 @@ def index(db: Session):  # type: ignore[no-untyped-def]
 
 def _ids(outcome) -> list[str]:  # type: ignore[no-untyped-def]
     return [hit.summary.product_id for hit in outcome.hits]
+
+
+def test_ssd_filtra_tipo_antes_de_ordenar_por_presupuesto(db_session: Session) -> None:
+    ssd = make_product(db_session, "MN-SSD-0001", name="Portable Drive", category="External Storage", price=150)
+    ssd.subcategory = "Portable SSD"
+    make_product(db_session, "MN-WBC-0001", name="Gaming Camera", category="Webcams", price=199)
+    db_session.commit()
+
+    outcome = search_products(db_session, "SSD for gaming", CatalogScope(max_price=200), target_price=200)
+
+    assert _ids(outcome) == ["MN-SSD-0001"]
+
+
+@pytest.mark.parametrize("query", ["ethernet cable", "gaming ethernet cable", "printer cable"])
+def test_articulo_inexistente_no_devuelve_otra_categoria(db_session: Session, query: str) -> None:
+    make_product(db_session, "MN-WBC-0001", name="Gaming Camera", category="Webcams", price=199)
+    make_product(db_session, "MN-SSD-0001", name="Portable Drive", category="External Storage", price=190)
+    db_session.commit()
+
+    outcome = search_products(db_session, query, CatalogScope(max_price=200), target_price=200)
+
+    assert outcome.hits == []
 
 
 def test_ordena_por_similitud_semantica(db: Session, index) -> None:  # type: ignore[no-untyped-def]
