@@ -110,7 +110,7 @@ lista, registra exactamente esa (así los tests del agente usan tools falsas).
 
 | Tool | Para qué | Service | Módulo (recorrido) | Estado |
 |---|---|---|---|---|
-| `search_products` | Búsqueda híbrida: filtros SQL (categoría, marca, precio, activo, stock) + similitud en Chroma, top 5, con usos recomendados y no recomendados. Si la categoría o la marca no existen, devuelve los nombres válidos. | `services/search.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
+| `search_products` | Búsqueda híbrida: filtros SQL (categoría, marca, marcas excluidas, precio, activo, stock) + similitud en Chroma, top 5, con usos recomendados y no recomendados. Si la consulta nombra una sola categoría, filtra por ella; `sort` ordena por precio para "los más baratos" (D-31). Si la categoría o la marca no existen, devuelve los nombres válidos. | `services/search.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
 | `get_product_details` | Ficha de un producto: specs, features, garantía, devolución, usos, precio y disponibilidad actuales. | `services/catalog.py` | `tools/catalog_tools.py` (Descubrir) | Implementada (solo lectura) |
 | `compare_products` | Marca, precio y stock actuales, valoración, garantía y hasta 5 specs en común de 2 a 4 productos. | `services/comparison.py` | `tools/compare_tools.py` (Asistir) | Implementada (solo lectura) |
 | `get_related_products` | Alternativas, accesorios y comprados juntos. | — | — | Fuera del alcance (D-29) |
@@ -133,7 +133,7 @@ en SQL. No es fuente de precio, stock ni disponibilidad (D-06).
 
 ```mermaid
 flowchart LR
-    Q["search_products(query, category, brand, max_price…)"] --> F[Filtros en SQL<br/>activos, categoría, marca, precio, stock]
+    Q["search_products(query, category, brand, exclude_brands, max_price, sort…)"] --> F[Filtros en SQL<br/>activos, categoría, marca, precio, stock]
     F -->|IDs candidatos| E{¿Índice y bge-m3<br/>disponibles?}
     E -->|sí| C[Chroma: similitud<br/>entre los candidatos]
     E -->|no| K[Orden por palabras<br/>+ rating]

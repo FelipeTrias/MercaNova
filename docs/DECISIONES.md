@@ -568,3 +568,31 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   en el volumen; `small` se equivoca más que `medium` con ruido o nombres de marcas; el audio se procesa entero en un
   pedido (sin streaming). Revisar si se agrega GPU (pasar a `cuda`/`float16`) o si los errores de transcripción de
   marcas afectan las búsquedas.
+
+## D-31 · `search_products` filtra por la categoría que nombra la consulta, excluye marcas y ordena por precio
+
+- **Fecha:** 2026-12-06 · **Estado:** Vigente · **Relacionado:** RF-04, RF-05, D-11, D-22, `services/search.py`,
+  `assistant/tools/catalog_tools.py`
+- **Problema:** las evals contra Ollama mostraron dos fallas de búsqueda. (1) "Compará los dos monitores más baratos"
+  terminó comparando dos mouses: qwen buscó `query="monitors"` sin `category` y con un `max_price` de 200 que el usuario
+  no dio; ningún monitor cuesta eso y la similitud devolvió lo más parecido de otra categoría. Además el modelo no veía
+  la categoría de cada resultado, así que no podía darse cuenta. (2) "Quiero un mouse, pero no de Kairo" terminó en
+  fallback: la tool no tenía forma de excluir una marca.
+- **Alternativas:** (a) reforzar el prompt ("pasá siempre la categoría", "no inventes presupuesto"); (b) en el service:
+  si la consulta nombra una sola categoría y no vino una explícita, filtrar por ella, y sumar `exclude_brands` y
+  `sort` (por precio) como argumentos; (c) una tool nueva `find_cheapest`.
+- **Decisión:** (b), más mostrarle `category` al modelo en los resultados y aclarar en la descripción de `max_price`
+  que solo va si el usuario dio un presupuesto. Con eso qwen encontró los dos monitores correctos, pero respondió
+  `recommend` en vez de comparar (y cambiar el prompt lo empeoró: pasó a pedir aclaración). Por eso, si el usuario
+  pidió comparar ("compar…") y la respuesta es `recommend` con 2 a 4 productos, el loop llama a `compare_products`
+  con esos IDs y entrega la respuesta como comparación; si la tool falla, queda la recomendación.
+- **Justificación:** con un 7B el prompt solo no alcanza (D-10): la regla tiene que estar en código y con tests. Inferir
+  la categoría es determinístico y conservador (si la consulta nombra dos, no filtra; la categoría explícita manda).
+  Ampliar `search_products` no suma otra tool para elegir (la Skill pide preferir ampliar una existente), y "los más
+  baratos" queda resuelto con precio de SQLite, no con similitud.
+- **Trade-offs:** la inferencia depende de que la consulta esté en inglés y nombre la categoría como en el catálogo
+  ("monitor", "mouse"); un sinónimo ("display") no filtra. Si el usuario pide algo de una categoría y la consulta nombra
+  otra ("auriculares para usar con el monitor"), filtra mal; en ese caso el modelo puede pasar `category` explícita.
+  El `max_price` inventado sigue dependiendo del modelo: si vuelve a aparecer, validar en el loop que el usuario haya
+  dado un número. Completar la comparación en código detecta el pedido por palabra ("compar"): "no quiero comparar,
+  recomendame dos" se convertiría en comparación (se muestra la tabla de más, no se pierde ni inventa un dato).
