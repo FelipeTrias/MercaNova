@@ -5,12 +5,17 @@
 2. Entre esos candidatos, Chroma ordena por similitud con la consulta (embedding de bge-m3) y se toman los top_k.
 3. Si el índice está vacío u Ollama no responde, se ordena por coincidencia de palabras + rating (`semantic=False`):
    la búsqueda sigue funcionando, peor, en vez de fallar.
+
+Si la consulta nombra una sola categoría y no vino una explícita, se filtra por esa categoría: la similitud sola
+devolvía mouses para "monitors" cuando ningún monitor cumplía el presupuesto (D-31). "Los más baratos" se resuelve
+ordenando por precio en SQL, no por similitud.
 """
 
 import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -29,6 +34,10 @@ DEFAULT_TOP_K = 5
 MAX_TOP_K = 10
 MAX_QUERY_CHARS = 200
 WORD_PATTERN = re.compile(r"[a-z0-9]+")
+# Formas en singular que no salen de sacar la "s" final del nombre de la categoría.
+IRREGULAR_SINGULARS = {"mice": "mouse"}
+
+SortOrder = Literal["relevance", "price_asc", "price_desc"]
 
 
 @dataclass(frozen=True)
@@ -48,6 +57,7 @@ class SearchOutcome:
     semantic: bool
     total_candidates: int
     notes: list[str] = field(default_factory=list)
+    category: str | None = None  # categoría aplicada (la pedida o la inferida de la consulta)
 
 
 # Busca productos por necesidad en lenguaje natural, dentro de los filtros dados.
@@ -57,10 +67,12 @@ def search_products(
     scope: CatalogScope,
     *,
     top_k: int = DEFAULT_TOP_K,
+    sort: SortOrder = "relevance",
     index: SearchIndex | None = None,
     index_factory: Callable[[], SearchIndex] | None = None,
 ) -> SearchOutcome:
-    """Devuelve hasta top_k productos activos que cumplen los filtros, los más parecidos a `query` primero."""
+    """Devuelve hasta top_k productos activos que cumplen los filtros, los más parecidos a `query` (o los más
+    baratos / caros según `sort`) primero."""
     query = query.strip()
     if not query:
         raise CatalogError("La búsqueda necesita un texto: describí qué producto buscás.")
@@ -68,28 +80,58 @@ def search_products(
         raise CatalogError(f"La búsqueda no puede superar {MAX_QUERY_CHARS} caracteres.")
     if not 1 <= top_k <= MAX_TOP_K:
         raise CatalogError(f"top_k tiene que estar entre 1 y {MAX_TOP_K}.")
-    _check_known_names(db, scope)
+    categories = _check_known_names(db, scope)
+    if not scope.category:
+        scope = replace(scope, category=category_in_query(query, categories))
 
     candidates = catalog.scoped_summaries(db, replace(scope, include_inactive=False))
     if not candidates:
-        return SearchOutcome(hits=[], semantic=False, total_candidates=0, notes=["Ningún producto cumple los filtros."])
+        return SearchOutcome(hits=[], semantic=False, total_candidates=0, notes=["Ningún producto cumple los filtros."], category=scope.category)
 
-    ordered_ids, semantic = _semantic_order(query, list(candidates), top_k, index, index_factory)
-    if ordered_ids is None:
-        ordered_ids = _keyword_order(query, candidates)[:top_k]
+    if sort == "relevance":
+        ordered_ids, semantic = _semantic_order(query, list(candidates), top_k, index, index_factory)
+        if ordered_ids is None:
+            ordered_ids = _keyword_order(query, candidates)[:top_k]
+    else:
+        ordered_ids, semantic = _price_order(candidates, descending=sort == "price_desc")[:top_k], False
     details = _usage_texts(db, ordered_ids)
     hits = [SearchHit(summary=candidates[pid], recommended_for=details[pid][0], not_recommended_for=details[pid][1]) for pid in ordered_ids]
-    return SearchOutcome(hits=hits, semantic=semantic, total_candidates=len(candidates))
+    return SearchOutcome(hits=hits, semantic=semantic, total_candidates=len(candidates), category=scope.category)
 
 
-# Valida que la categoría y la marca existan, para que el modelo corrija el filtro en vez de recibir "nada".
-def _check_known_names(db: Session, scope: CatalogScope) -> None:
-    """Lanza CatalogError con los nombres válidos si el filtro no coincide con ninguno."""
+# Valida que la categoría y las marcas existan, para que el modelo corrija el filtro en vez de recibir "nada".
+def _check_known_names(db: Session, scope: CatalogScope) -> list[str]:
+    """Lanza CatalogError con los nombres válidos si un filtro no coincide; devuelve las categorías válidas."""
     categories, brands = catalog.known_names(db)
     if scope.category and scope.category.strip().lower() not in {c.lower() for c in categories}:
         raise CatalogError(f"La categoría '{scope.category}' no existe. Categorías válidas: {', '.join(categories)}.", data={"categories": categories})
-    if scope.brand and scope.brand.strip().lower() not in {b.lower() for b in brands}:
-        raise CatalogError(f"La marca '{scope.brand}' no existe. Marcas válidas: {', '.join(brands)}.", data={"brands": brands})
+    known_brands = {b.lower() for b in brands}
+    for brand in (scope.brand, *scope.exclude_brands):
+        if brand and brand.strip().lower() not in known_brands:
+            raise CatalogError(f"La marca '{brand}' no existe. Marcas válidas: {', '.join(brands)}.", data={"brands": brands})
+    return categories
+
+
+# Detecta si la consulta nombra exactamente una categoría del catálogo ("monitors", "a mouse").
+def category_in_query(query: str, categories: list[str]) -> str | None:
+    """Devuelve la categoría nombrada en la consulta, o None si no nombra ninguna o nombra más de una."""
+    text = query.lower()
+    found = [category for category in categories if any(re.search(rf"\b{re.escape(term)}s?\b", text) for term in _category_terms(category))]
+    return found[0] if len(found) == 1 else None
+
+
+# Formas en que una consulta en inglés puede nombrar la categoría: plural, singular e irregulares.
+def _category_terms(category: str) -> set[str]:
+    """Devuelve {"monitors", "monitor"} para "Monitors" o {"mice", "mouse"} para "Mice"."""
+    plural = category.lower()
+    return {plural, plural.removesuffix("s"), IRREGULAR_SINGULARS.get(plural, plural)}
+
+
+# Orden por precio actual (de SQLite), con el ID para desempatar.
+def _price_order(candidates: dict[str, ProductSummary], *, descending: bool) -> list[str]:
+    """Devuelve los IDs del más barato al más caro (o al revés)."""
+    sign = -1 if descending else 1
+    return [s.product_id for s in sorted(candidates.values(), key=lambda s: (sign * s.current_price, s.product_id))]
 
 
 # Ordena los candidatos por similitud en Chroma; devuelve (None, False) si no se puede usar el índice.

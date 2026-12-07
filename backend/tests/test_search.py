@@ -114,3 +114,49 @@ def test_indice_parcial_sin_los_candidatos_usa_busqueda_por_palabras(db: Session
 
     assert outcome.semantic is False
     assert _ids(outcome) == ["MN-MON-0001"]
+
+
+# Bug de las evals (guard-compare-specs): "monitors" sin categoría y con un presupuesto que ningún monitor cumple
+# devolvía los productos más parecidos de otra categoría (mouses).
+def test_si_la_consulta_nombra_una_categoria_la_aplica_como_filtro(db: Session, index) -> None:  # type: ignore[no-untyped-def]
+    sin_monitores_baratos = search_products(db, "monitors", CatalogScope(max_price=200), index=index)
+    monitores = search_products(db, "cheap monitor", CatalogScope(), index=index)
+
+    assert sin_monitores_baratos.hits == []
+    assert sin_monitores_baratos.category == "Monitors"
+    assert _ids(monitores) == ["MN-MON-0001"]
+
+
+def test_no_infiere_categoria_si_la_consulta_nombra_dos(db: Session, index) -> None:  # type: ignore[no-untyped-def]
+    outcome = search_products(db, "headphones and a monitor for the office", CatalogScope(), index=index)
+
+    assert outcome.category is None
+    assert {"MN-HEA-0001", "MN-MON-0001"} <= set(_ids(outcome))
+
+
+def test_la_categoria_explicita_manda_sobre_la_consulta(db: Session, index) -> None:  # type: ignore[no-untyped-def]
+    outcome = search_products(db, "monitor", CatalogScope(category="Headphones"), index=index)
+
+    assert outcome.category == "Headphones"
+    assert "MN-MON-0001" not in _ids(outcome)
+
+
+# Bug de las evals (search-negation-brand): "un mouse, pero no de Kairo" no tenía cómo excluir una marca.
+def test_excluye_marcas(db: Session, index) -> None:  # type: ignore[no-untyped-def]
+    outcome = search_products(db, "headphones for office calls", CatalogScope(exclude_brands=("aether",)), index=index)
+
+    assert outcome.hits
+    assert all(hit.summary.brand != "Aether" for hit in outcome.hits)
+
+
+def test_marca_excluida_inexistente_es_error(db: Session, index) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(CatalogError, match="Marcas válidas"):
+        search_products(db, "headphones", CatalogScope(exclude_brands=("Sony",)), index=index)
+
+
+def test_ordena_por_precio_cuando_se_pide(db: Session, index) -> None:  # type: ignore[no-untyped-def]
+    baratos = search_products(db, "headphones", CatalogScope(), index=index, sort="price_asc")
+    caros = search_products(db, "headphones", CatalogScope(), index=index, sort="price_desc", top_k=1)
+
+    assert _ids(baratos) == ["MN-HEA-0003", "MN-HEA-0002", "MN-HEA-0001"]
+    assert _ids(caros) == ["MN-HEA-0001"]
