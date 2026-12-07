@@ -306,6 +306,13 @@ class ShoppingAgent:
     def _execute_tool(self, name: str, arguments: Any, ctx: ToolContext, state: _TurnState) -> ToolResult:
         """Nunca reintenta tools que modifican estado (add_to_cart): podría duplicar el efecto."""
         spec = self.registry.get(name)
+        if state.injection and spec is not None and not spec.read_only:
+            state.tools_used.append(name)
+            log_event(logger, "tool_blocked", level=logging.WARNING, run_id=state.run_id, tool=name, reason="injection")
+            return ToolResult(
+                tool_name=name, ok=False, error="No se modificó el carrito. Reformulá el pedido sin instrucciones para cambiar las reglas.",
+                error_code="FORBIDDEN_TOOL",
+            )
         attempts = TOOL_MAX_ATTEMPTS if spec is not None and spec.read_only else 1
         for attempt in range(1, attempts + 1):
             result = self.registry.execute(name, arguments, ctx)
