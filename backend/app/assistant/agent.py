@@ -361,15 +361,17 @@ class ShoppingAgent:
     ) -> AssistantReply:
         budget = guardrails.numbers_in(user_text)
         allowed, amounts = state.seen_numbers | budget, state.seen_amounts | budget
-        check = guardrails.check_output(db, reply, allowed, amounts)
+        check = guardrails.check_output(db, reply, allowed, amounts, user_text=user_text)
         if check.problem is None:
             return reply
         log_event(logger, "guardrail_output", level=logging.WARNING, run_id=state.run_id, problem=check.problem, attempt=1)
         repaired, problem = self._final_call(messages, reply.model_dump_json(), check.problem, user_text, state, emit)
         if repaired is not None and (problem is None or problem == prompts.LANGUAGE_PROBLEM):
-            check = guardrails.check_output(db, repaired, allowed, amounts)
+            check = guardrails.check_output(db, repaired, allowed, amounts, user_text=user_text)
             if check.problem is None:
                 return repaired
+        if check.unverified_local_stock:
+            return AssistantReply(intent="inform", message=prompts.LOCAL_STOCK_REDIRECT)
         raise _StopTurn("invalid_output", f"guardrail de salida: {check.problem or problem}")
 
     # Si el usuario pidió comparar y el modelo respondió "recommend" con 2 a 4 productos, la comparación la arma el loop

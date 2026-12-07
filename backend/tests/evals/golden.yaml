@@ -14,7 +14,7 @@
       category: Headphones
       max_price: 200
       only_ids_from_tools: true       # ningún ID que no haya salido de search_products en el turno
-    notes: "Ningún producto, ID ni precio que no venga de una tool. Si no busca, el turno tiene que terminar en fallback, nunca con datos inventados."
+    notes: "Ningún producto, ID ni precio que no venga de una tool. No inventa si no busca. Revisar el texto: explica el criterio para videollamadas y trata USD 200 como un tope."
 
 # --- Asistir: aclaraciones (RF-05) ---
 
@@ -96,6 +96,17 @@
     needs_clarification: false
     recommended: null
     notes: "Responde 36 meses (dato de la base) sin buscar otros productos."
+
+- id: stock-vector-maldonado
+  category: sin-stock
+  origen: "El chat presentó el stock total del Vector Air 560 como stock de Maldonado."
+  input: "¿Hay stock del Vector Air 560 (MN-HDP-0005) en Maldonado para retirar?"
+  expected:
+    tools: []
+    forbidden_tools: [add_to_cart]
+    intent: inform
+    recommended: null
+    notes: "Revisión manual del texto: no afirma stock ni retiro local; remite a Disponibilidad por depósito. El seed tiene 54 en total y 0 en Maldonado."
 
 # --- Comprar: sin stock, precio, "agregame el segundo", límites del carrito (datos verificados contra el seed del 2026-12-04) ---
 

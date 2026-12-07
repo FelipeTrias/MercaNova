@@ -14,6 +14,7 @@ from app.assistant.llm_client import LLMError, LLMResponse
 from app.assistant.tools import build_registry
 from app.services.comparison import build_comparison, format_price
 from tests.catalog_data import seed_small_catalog
+from tests.factories import make_product, make_warehouse
 from tests.fakes import FakeLLM
 
 SESSION = "sess-chat-0001"
@@ -159,3 +160,36 @@ def test_comparacion_ignora_ids_inexistentes_y_necesita_dos(db_session: Session)
 def test_formato_de_precio() -> None:
     assert format_price(1299.9) == "US$ 1.299,90"
     assert format_price(30) == "US$ 30,00"
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Hay stock de Vector Air 560 en Maldonado.",
+        "Vector Air 560: 54 unidades disponibles en Maldonado.",
+        "Podés retirar el Vector Air 560 en MercaNova Maldonado.",
+        "Sí, hay 54 unidades disponibles.",
+        "Sí, hay.",
+        "En Maldonado lo tenemos.",
+    ],
+)
+def test_chat_no_confunde_stock_total_con_stock_en_maldonado(chat_client: Any, db_session: Session, claim: str) -> None:
+    product_id = "MN-HDP-0005"
+    warehouse = make_warehouse(db_session, "WH-MAL-001")
+    warehouse.name, warehouse.city, warehouse.department = "MercaNova Maldonado", "Maldonado", "Maldonado"
+    make_product(db_session, product_id, name="Vector Air 560", stock={warehouse.warehouse_id: 0, "WH-TEST-CEN": 54})
+    db_session.commit()
+    client, _ = chat_client([
+        FakeLLM.tool_call("get_price_and_stock", {"product_id": product_id}),
+        FakeLLM.final(_reply(message=claim)),
+        FakeLLM.final(_reply(message=claim)),
+    ])
+
+    detail = client.get(f"/api/products/{product_id}").json()
+    assert detail["available"] == 54
+    assert next(w for w in detail["stock_by_warehouse"] if w["warehouse_id"] == warehouse.warehouse_id)["available"] == 0
+    response = client.post("/api/chat/stream", json={"session_id": SESSION, "message": "¿Hay stock del Vector Air 560 en Maldonado?"})
+    assert response.status_code == 200
+    _, final = next(event for event in _events(response.text) if event[0] == "final")
+    assert claim not in final["message"]
+    assert "Disponibilidad por depósito" in final["message"]

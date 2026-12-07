@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.assistant.agent import AgentConfig, ShoppingAgent
+from app.assistant.context import compact_tool_result
 from app.assistant.tools import build_registry, default_tools
 from app.assistant.tools.base import ToolContext, ToolRegistry
 from app.assistant.tools.catalog_tools import DETAIL_MODEL_FIELDS, SEARCH_MODEL_FIELDS, make_catalog_tools
@@ -173,3 +174,13 @@ def test_turno_del_agente_con_las_tools_reales(db: Session, registry: ToolRegist
     search_payload = json.loads(tool_messages[0].content)["result"]
     assert set(search_payload["products"][0]) <= SEARCH_MODEL_FIELDS  # contexto mínimo (D-22)
     assert "semantic" not in search_payload
+
+
+@pytest.mark.parametrize(("sort", "ranking"), [("relevance", "semantic"), ("price_desc", "price_desc")])
+def test_search_muestra_criterio_real_de_orden_al_modelo(db: Session, registry: ToolRegistry, sort: str, ranking: str) -> None:
+    result = registry.execute("search_products", {"query": "headphones", "max_price": 200, "sort": sort}, _ctx(db))
+
+    assert result.ok and result.data is not None
+    payload = compact_tool_result(result.data, SEARCH_MODEL_FIELDS)
+    assert payload["ranking"] == ranking
+    assert all(product["current_price"] <= 200 for product in payload["products"])
