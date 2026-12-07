@@ -64,3 +64,7 @@ La letra pide citar las herramientas de IA utilizadas y el contexto de uso. Este
 - **Corrección sobre el contexto:** el usuario aportó la conversación completa, que incluía US$400 para una laptop. Se corrigió la interpretación anterior, que no había considerado ese presupuesto, y se ajustó la búsqueda para conservarlo en el seguimiento y permitir consultar el mínimo sin ese tope.
 
 - **Revisión del PR #17:** el usuario aportó la secuencia monitor → mouse → computadora y los comentarios de Copilot. Se agregaron regresiones para los cambios de categoría, el uso y presupuesto de los productos, y las consultas de stock en ubicaciones desconocidas. En Ollama se detectó además una categoría de cables inválida generada por el modelo y se conservó la búsqueda por texto al descartar ese argumento opcional.
+
+- **Agregado al carrito desde el chat:** Codex reprodujo los pedidos de 40 unidades y «agregalo» contra Ollama en una sesión de prueba. Se implementó el agregado explícito con validación del servicio y se agregaron regresiones por SKU, nombre, posición, ambigüedad, tope y stock (D-41).
+
+- **Aclaraciones del carrito:** a partir de la segunda conversación reportada, Codex reprodujo el ordinal después de «al carrito», la errata «carriot» y el nombre aislado que terminaba en una búsqueda. Se agregó contexto para completar el pedido y una prueba que verifica que repetir el nombre tras el agregado deja una sola unidad (CL-18p).

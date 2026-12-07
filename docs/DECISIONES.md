@@ -146,6 +146,7 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   interpretación. Además son dos tools menos para el modelo. (c) haría que el chat no pueda completar el flujo.
 - **Trade-offs:** el usuario no puede decir "sacá el mouse del carrito" en el chat; el asistente le indica que lo
   haga desde el carrito.
+- **Ajuste (D-41):** en el chat, `add_to_cart` se ejecuta desde el flujo que verifica el pedido explícito del usuario. El modelo puede consultar con `view_cart`.
 
 ## D-13 · La compra descuenta `on_hand_qty` y `available_qty` juntos, repartido entre depósitos
 
@@ -740,3 +741,13 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   herramientas no demuestra que un producto no exista.
 - **Trade-offs:** la detección de categorías depende de los nombres del catálogo y reconoce formas acotadas de
   solicitud. El resultado de respaldo usa texto fijo y el cliente debe abrir las fichas para ver el detalle.
+
+## D-41 · El chat ejecuta pedidos explícitos de agregado al carrito
+
+- **Fecha:** 2026-12-07 · **Estado:** Vigente · **Relacionado:** RF-09, CL-18o, D-12, D-28 y D-38.
+- **Problema:** después de comparar productos, el modelo contestaba con una recomendación al pedir agregar 40 unidades y al repetir «agregalo». El servicio del carrito nunca recibía esos pedidos.
+- **Alternativas:** reforzar el prompt o resolver en código el artículo y la cantidad de un pedido explícito.
+- **Decisión:** verificar un solo artículo y la cantidad en el turno del usuario. El agente llama `add_to_cart` mediante el registro y responde con el resultado. El modelo recibe `view_cart` y las demás consultas. El historial guarda el producto del intento para la repregunta inmediata, incluso si el agregado fue rechazado.
+- **Justificación:** el código puede vincular la escritura con el artículo y las unidades solicitadas, usar las reglas de stock del servicio y evitar un segundo agregado en el mismo turno.
+- **Trade-offs:** se reconocen formulaciones directas. Las referencias ambiguas, los pedidos condicionales y los pedidos de varios productos juntos requieren un pedido explícito por producto.
+- **Ajuste (CL-18p):** el destino «al carrito» se admite entre la cantidad y el producto y tolera una errata. Una aclaración guarda la cantidad y el orden de las opciones para interpretar el turno siguiente. Un nombre parecido requiere confirmación y repetir el nombre tras un agregado ya confirmado no suma unidades.

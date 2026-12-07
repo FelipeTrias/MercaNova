@@ -84,7 +84,8 @@ sequenceDiagram
 | Mecanismo | Cómo | Dónde | Por qué |
 |---|---|---|---|
 | Contexto mínimo | System prompt corto + resumen de los productos mostrados + últimos `CHAT_HISTORY_TURNS` (3) turnos, solo texto + mensaje actual. Resultados compactados según `ToolSpec.model_fields` (listas a 5, textos a 300, 3000 caracteres). La ficha individual conserva más especificaciones si entran en el tope total. | `context.py`, `chat_history.py` | D-22, D-33 |
-| Permisos por rol | El modelo solo recibe los schemas del rol `customer`; `execute` vuelve a verificar el rol | `tools/base.py` | Mínimo privilegio (D-12): nunca tools de administración ni de órdenes |
+| Permisos por rol | El modelo recibe los schemas de consulta del rol `customer`. El registro comprueba el rol en cada ejecución. | `tools/base.py`, `tools/__init__.py` | Mínimo privilegio (D-12, D-41) |
+| Agregado al carrito | El agente resuelve un pedido explícito por nombre, SKU o referencia inequívoca, llama una vez a `add_to_cart` y confirma el resultado. La aclaración inmediata conserva la cantidad y el orden de las opciones. Los nombres aproximados requieren confirmación. | `cart_requests.py`, `agent.py` | Vincula la escritura con el pedido del cliente (D-41) |
 | Validación de argumentos | Pydantic estricto (`extra="forbid"`) antes de ejecutar | `tools/base.py` | El modelo inventa categorías o tipos (D-20) |
 | Errores de tools | Vuelven al modelo como `{"error", "code"}` para que los explique | `tools/base.py`, `agent.py` | No inventar el dato que faltó (D-19) |
 | Retry de tools | Hasta 3 intentos ante `TOOL_INTERNAL_ERROR`/`SERVICE_UNAVAILABLE`, **solo** si `read_only=True` | `agent.py` | Nunca duplicar un `add_to_cart` |
@@ -115,7 +116,7 @@ lista, registra exactamente esa (así los tests del agente usan tools falsas).
 | `compare_products` | Marca, precio y stock actuales, valoración, garantía y hasta 5 specs en común de 2 a 4 productos. | `services/comparison.py` | `tools/compare_tools.py` (Asistir) | Implementada (solo lectura) |
 | `get_related_products` | Alternativas, accesorios y comprados juntos. | — | — | Fuera del alcance (D-29) |
 | `get_price_and_stock` | Precio actual, de lista, disponible total y estado. Para preguntas directas consulta internamente el disponible por depósito (D-33) o lista los depósitos con retiro habilitado y stock (D-34). Devuelve `stock_verified=false` si falla la lectura y avisa si el producto está inactivo. | `services/inventory.py` | `tools/commerce_tools.py` (Comprar) | Implementada (solo lectura) |
-| `add_to_cart` | Suma unidades (1–20) al carrito de la sesión validando activo y stock (D-28); devuelve el carrito resumido. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Implementada (escribe, nunca se reintenta) |
+| `add_to_cart` | Suma unidades (1–20) al carrito de la sesión validando activo y stock (D-28). El agente la invoca desde el flujo de agregado explícito (D-41). | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Implementada (una ejecución por turno de agregado) |
 | `view_cart` | Carrito de la sesión con cantidades, precios actuales y total. | `services/cart.py` | `tools/commerce_tools.py` (Comprar) | Implementada (solo lectura) |
 
 ## RAG del catálogo (Descubrir)

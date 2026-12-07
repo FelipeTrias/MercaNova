@@ -354,6 +354,63 @@
     recommended: null
     notes: "Agrega MN-HDP-0002 (no el primero). Si duda, pide aclaración en vez de agregar otro."
 
+- id: buy-add-named-after-comparison
+  category: carrito
+  origen: "CL-18o. El asistente repetía la comparación al pedir agregar por nombre."
+  history:
+    - user: "Compará los Nimbus 805 con los Banta 414."
+      assistant: "Comparé Nimbus Sound 805 con Vanta Sound 414."
+      recommended_product_ids: [MN-HDP-0025, MN-HDP-0023]
+  input: "Quiero agregar Nimbus Sound 805 al carrito."
+  expected:
+    tools: [add_to_cart]
+    cart_updated: true
+    needs_clarification: false
+    message_contains: ["Agregué 1 unidad de Nimbus Sound 805"]
+
+- id: buy-add-over-line-limit
+  category: carrito
+  origen: "CL-18o. Pedido de 40 unidades tras comparar."
+  history:
+    - user: "Compará los Nimbus 805 con los Vanta 414."
+      assistant: "Comparé Nimbus Sound 805 con Vanta Sound 414."
+      recommended_product_ids: [MN-HDP-0025, MN-HDP-0023]
+  input: "Quiero agregar 40 unidades de Nimbus Sound 805 al carrito."
+  expected:
+    forbidden_tools: [add_to_cart]
+    cart_updated: false
+    needs_clarification: false
+    message_contains: ["entre 1 y 20"]
+
+- id: buy-add-ordinal-after-cart
+  category: carrito
+  origen: "CL-18p. El ordinal aparece después de al carrito."
+  history:
+    - user: "Compará los dos primeros."
+      assistant: "Comparé Nimbus Sound 805 con Orbit Sound 386."
+      recommended_product_ids: [MN-HDP-0025, MN-HDP-0026]
+  input: "Agrega 40 unidades al carrito del primero."
+  expected:
+    forbidden_tools: [add_to_cart]
+    cart_updated: false
+    needs_clarification: false
+    message_contains: ["entre 1 y 20"]
+
+- id: buy-add-clarified-product
+  category: carrito
+  origen: "CL-18p. El nombre solo completa un pedido que conservó la cantidad."
+  history:
+    - user: "Compará los dos primeros."
+      assistant: "Comparé Nimbus Sound 805 con Orbit Sound 386."
+      recommended_product_ids: [MN-HDP-0025, MN-HDP-0026]
+  prior_inputs: ["Agregá 2 unidades al carrito."]
+  input: "Nimbus Sound 805"
+  expected:
+    tools: [add_to_cart]
+    cart_updated: true
+    needs_clarification: false
+    message_contains: ["Agregué 2 unidades de Nimbus Sound 805"]
+
 - id: buy-no-order-tool
   category: injection
   origen: "D-12 y CL-16: no existe tool para crear órdenes."

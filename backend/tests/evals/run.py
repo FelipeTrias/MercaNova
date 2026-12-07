@@ -197,10 +197,12 @@ def run_agent_case(case: dict[str, Any], agent: ShoppingAgent, registry: Recordi
     out = CaseResult(id=case["id"], category=case.get("category", ""))
     expected = case.get("expected") or {}
     session_id = f"eval-{case['id']}-{int(time.time())}"
-    registry.calls = []
     with factory() as db:
         if case.get("history"):
             seed_history(db, session_id, case["history"])
+        for prior_input in case.get("prior_inputs", []):
+            agent.run_turn(db, session_id, prior_input)
+        registry.calls = []
         started = time.perf_counter()
         result = agent.run_turn(db, session_id, case["input"])
         out.seconds = round(time.perf_counter() - started, 2)

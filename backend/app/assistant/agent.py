@@ -18,13 +18,14 @@ import logging
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy.orm import Session
 
 from app.assistant import guardrails, prompts
+from app.assistant.cart_requests import CartContinuation, resolve_cart_request
 from app.assistant.context import build_state_summary, compact_tool_result
 from app.assistant.factual_queries import (
     CatalogQuestion,
@@ -39,9 +40,11 @@ from app.assistant.factual_queries import (
 from app.assistant.language import language_mismatch
 from app.assistant.llm_client import LLMClient, LLMError, LLMMessage, LLMResponse, ToolCall
 from app.assistant.schemas import AssistantReply
+from app.assistant.tools import model_tool_schemas
 from app.assistant.tools.base import ToolContext, ToolRegistry, ToolResult
 from app.config import Settings
 from app.observability.logging import log_event, new_run_id
+from app.schemas.commerce import MAX_QUANTITY_PER_ITEM
 from app.services import chat_history
 from app.services import catalog, search
 from app.services.comparison import MAX_COMPARED, MIN_COMPARED, format_price
@@ -162,6 +165,12 @@ class _TurnState:
     tools_used: list[str] = field(default_factory=list)
     cart_updated: bool = False
     seen_products: dict[str, str] = field(default_factory=dict)  # product_id -> name, vistos en tools este turno
+    shown_product_order: list[str] = field(default_factory=list)
+    previous_cart_product: str | None = None
+    cart_product_id: str | None = None
+    previous_cart_continuation: CartContinuation | None = None
+    cart_continuation: CartContinuation | None = None
+    blocked_cart_call: bool = False
     last_candidate: str = ""  # última respuesta final cruda (para pedir su corrección)
     context_product_ids: set[str] = field(default_factory=set)  # productos del resumen de estado (turno anterior)
     seen_numbers: set[float] = field(default_factory=set)  # números que devolvieron las tools (guardrail de stock)
@@ -255,10 +264,16 @@ class ShoppingAgent:
         log_event(logger, "turn_started", run_id=state.run_id, session=state.session_ref, message_chars=len(text), history_messages=len(messages) - 2, model=self.llm.model)
 
         try:
-            reply = None if checked.injection else self._answer_catalog_question(db, session_id, text, messages[:-1], state, emit)
+            reply = None
+            if not state.injection:
+                reply = self._answer_cart_request(db, session_id, text, state, emit)
+                if reply is None:
+                    reply = self._answer_catalog_question(db, session_id, text, messages[:-1], state, emit)
             if reply is None:
                 candidate = self._tool_loop(db, session_id, messages, state, emit)
-                if state.empty_search:
+                if state.blocked_cart_call:
+                    reply = AssistantReply(intent="inform", message="No se modificó el carrito. Podés indicar qué producto y cuántas unidades querés agregar.")
+                elif state.empty_search:
                     message = "No encontré productos que coincidan con tu búsqueda y sus condiciones."
                     question = "¿Querías decir otro artículo o puedo ayudarte con otra búsqueda?"
                     if state.price_ceiling is not None:
@@ -292,6 +307,10 @@ class ShoppingAgent:
             "clarification_question": result.clarification_question,
             "fallback": result.fallback,
         }
+        if state.cart_product_id is not None:
+            payload["cart_product_id"] = state.cart_product_id
+        if state.cart_continuation is not None:
+            payload["cart_continuation"] = asdict(state.cart_continuation)
         chat_history.save_assistant_message(db, session_id, result.message, state.run_id, payload)
         emit("final", DONE_LABEL)
         log_event(
@@ -308,6 +327,56 @@ class ShoppingAgent:
             recommended=result.recommended_product_ids,
         )
         return result
+
+    # Ejecuta como máximo un agregado respaldado por el pedido explícito del usuario.
+    def _answer_cart_request(
+        self, db: Session, session_id: str, text: str, state: _TurnState, emit: Callable[..., None],
+    ) -> AssistantReply | None:
+        """Informa el resultado de la operación sin delegar la escritura ni el mensaje al modelo."""
+        previous = state.previous_cart_continuation
+        shown_ids = state.shown_product_order or (previous.shown_ids if previous is not None else [])
+        request = resolve_cart_request(db, text, shown_ids, state.previous_cart_product, previous)
+        if request is None:
+            return None
+        if request.quantity is None:
+            question = "¿Cuántas unidades enteras querés agregar?"
+            return AssistantReply(intent="clarify", message=question, needs_clarification=True, clarification_question=question)
+        state.cart_product_id = request.product_id
+        if request.already_added:
+            return AssistantReply(intent="inform", message="Ese producto se agregó al carrito en el turno anterior. Podés pedirme que sume más unidades.")
+        if not 1 <= request.quantity <= MAX_QUANTITY_PER_ITEM:
+            state.cart_continuation = CartContinuation(request.quantity, shown_ids)
+            message = f"No agregué unidades al carrito. La cantidad por producto debe estar entre 1 y {MAX_QUANTITY_PER_ITEM}."
+            if request.suggestion:
+                message += f" Si te referías a {request.suggestion[1]}, indicame el nombre y una nueva cantidad."
+            return AssistantReply(intent="inform", message=message)
+        if request.product_id is None:
+            question = "¿Qué producto querés agregar? Indicame un solo nombre, código u opción de la lista."
+            suggestion_id = None
+            if request.suggestion:
+                suggestion_id, name = request.suggestion
+                question = f"¿Te referís a {name}? Confirmame o indicame el nombre o código correcto."
+            state.cart_continuation = CartContinuation(request.quantity, shown_ids, suggestion_id=suggestion_id)
+            return AssistantReply(intent="clarify", message=question, needs_clarification=True, clarification_question=question)
+        ctx = ToolContext(db=db, session_id=session_id, run_id=state.run_id)
+        result = self._lookup("add_to_cart", {"product_id": request.product_id, "quantity": request.quantity}, ctx, state, emit)
+        if result.ok and result.data is not None:
+            state.cart_continuation = CartContinuation(request.quantity, shown_ids, added_product_id=request.product_id)
+            added = result.data["added"]
+            units = "1 unidad" if request.quantity == 1 else f"{request.quantity} unidades"
+            return AssistantReply(intent="inform", message=f"Agregué {units} de {added['name']} al carrito.")
+        if result.error_code == "INSUFFICIENT_STOCK":
+            stock = self._lookup("get_price_and_stock", {"product_id": request.product_id}, ctx, state, emit)
+            data = stock.data or {}
+            reason = "El stock era insuficiente para la cantidad que quedaría en el carrito."
+            if stock.ok and data.get("stock_verified") and data.get("active"):
+                available = data["available"]
+                units = "1 unidad disponible" if available == 1 else f"{available} unidades disponibles"
+                reason += f" Stock actual de {data['name']}: {units}." if available else f" {data['name']} no tiene stock en este momento."
+            return AssistantReply(intent="inform", message=f"No agregué unidades al carrito. {reason}")
+        if result.error_code in {"PRODUCT_INACTIVE", "QUANTITY_LIMIT", "NOT_FOUND"}:
+            return AssistantReply(intent="inform", message=f"No agregué unidades al carrito. {result.error}")
+        return AssistantReply(intent="inform", message="No pude completar el agregado. Revisá el carrito antes de volver a intentarlo.")
 
     # Resuelve consultas precisas para que el modelo no contradiga los datos.
     def _answer_catalog_question(
@@ -513,11 +582,19 @@ class ShoppingAgent:
         """Lee el historial antes de guardar el mensaje actual (para no duplicarlo)."""
         messages = [LLMMessage(role="system", content=prompts.SYSTEM_PROMPT)]
         shown = chat_history.last_shown_products(db, session_id)
+        state.shown_product_order = [product_id for product_id, _ in shown]
         state.context_product_ids = {product_id for product_id, _ in shown}
         summary = build_state_summary(shown)
         if summary is not None:
             messages.append(summary)
-        for past in chat_history.recent_messages(db, session_id, self.config.history_turns):
+        recent = chat_history.recent_messages(db, session_id, max(1, self.config.history_turns))
+        last = next((past for past in reversed(recent) if past.role == "assistant"), None)
+        if last is not None and last.payload_json:
+            payload = json.loads(last.payload_json)
+            state.previous_cart_product = payload.get("cart_product_id")
+            if continuation := payload.get("cart_continuation"):
+                state.previous_cart_continuation = CartContinuation(**continuation)
+        for past in recent[-2 * self.config.history_turns:] if self.config.history_turns else ():
             messages.append(LLMMessage(role="user" if past.role == "user" else "assistant", content=past.content))
         messages.append(LLMMessage(role="user", content=text))
         if state.injection:
@@ -529,11 +606,15 @@ class ShoppingAgent:
     # Llama al modelo con tools hasta que responde sin pedir ninguna; devuelve ese texto.
     def _tool_loop(self, db: Session, session_id: str, messages: list[LLMMessage], state: _TurnState, emit: Callable[..., None]) -> str:
         """Cada tool pedida se valida y ejecuta en el registro; el resultado o el error vuelve al modelo."""
-        tools = self.registry.schemas_for("customer")
+        tools = model_tool_schemas(self.registry)
         ctx = ToolContext(db=db, session_id=session_id, run_id=state.run_id, role="customer")
         while True:
             emit("thinking", THINKING_LABEL)
             response = self._call_llm(messages, state, tools=tools, max_output_tokens=TOOL_PHASE_MAX_OUTPUT_TOKENS)
+            if any(call.name == "add_to_cart" for call in response.tool_calls):
+                state.blocked_cart_call = True
+                log_event(logger, "tool_blocked", level=logging.WARNING, run_id=state.run_id, tool="add_to_cart", reason="model_call")
+                return ""
             if not response.tool_calls:
                 if not state.tools_used and state.requested_categories and SHOPPING_REQUEST.search(state.user_text):
                     call = ToolCall(id="catalog-fallback", name="search_products", arguments={"query": state.user_text})
