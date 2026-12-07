@@ -2,7 +2,7 @@
 
 from app.assistant import prompts
 from app.assistant.llm_client import LLMError
-from app.assistant.tools import build_registry
+from app.assistant.tools import build_registry, model_tool_schemas
 from app.assistant.warm_up import PRIME_MAX_OUTPUT_TOKENS, prime_prompt_cache
 from tests.fakes import FakeLLM
 
@@ -18,7 +18,7 @@ def test_prime_manda_el_mismo_prefijo_que_el_agente_y_genera_casi_nada() -> None
     call = llm.calls[0]
     assert call["messages"][0].role == "system"
     assert call["messages"][0].content == prompts.SYSTEM_PROMPT
-    assert call["tools"] == registry.schemas_for("customer")
+    assert call["tools"] == model_tool_schemas(registry)
     assert call["max_output_tokens"] == PRIME_MAX_OUTPUT_TOKENS
 
 

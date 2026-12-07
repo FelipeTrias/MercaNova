@@ -56,6 +56,7 @@ y caché de respuestas frecuentes.
 
 ### Alcance
 
+- El chat procesa agregados directos de un solo producto por mensaje. Ante un pedido condicional o con varios artículos, solicita un producto concreto.
 - Un solo agente, sin multi-agente ni MCP (fuera de alcance según la letra).
 - Sin autenticación: la sesión es un UUID anónimo en el navegador; cambiar de navegador pierde el carrito y el chat.
 - Las trazas son logs JSON propios (D-24), sin interfaz gráfica de trazas.

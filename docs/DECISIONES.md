@@ -146,6 +146,7 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   interpretación. Además son dos tools menos para el modelo. (c) haría que el chat no pueda completar el flujo.
 - **Trade-offs:** el usuario no puede decir "sacá el mouse del carrito" en el chat; el asistente le indica que lo
   haga desde el carrito.
+- **Ajuste (D-41):** en el chat, `add_to_cart` se ejecuta desde el flujo que verifica el pedido explícito del usuario. El modelo puede consultar con `view_cart`.
 
 ## D-13 · La compra descuenta `on_hand_qty` y `available_qty` juntos, repartido entre depósitos
 
@@ -622,3 +623,131 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   igual desde el principio); los modelos ocupan memoria todo el día; la indexación inicial de 360 productos con bge-m3
   en CPU es más lenta. El tope de 128 tokens corta la respuesta si el modelo la escribe en la fase de tools: el agente
   la pide de nuevo en la llamada final (una llamada más, ~15-30 s, en vez de esperar 60 s). Revisar si cambia la GPU.
+
+## D-33 · Consultas directas de especificaciones y retiro en el chat
+
+- **Fecha:** 2026-12-06 · **Estado:** Vigente · **Relacionado:** RF-07, RF-18, D-22, CL-18a, CL-18c y CL-18d.
+- **Problema:** al preguntar por multipoint de un modelo concreto, el asistente consultó otro producto. La
+  compactación también podía ocultar la especificación correcta. Una repregunta de retiro por depósito dependía
+  del LLM y agotó el tiempo antes de consultar inventario.
+- **Alternativas:** (a) dar más contexto al modelo y ajustar el prompt; (b) resolver en código las consultas
+  reconocibles y conservar las especificaciones de una ficha individual cuando entren en el límite de contexto.
+- **Decisión:** (b). Las consultas directas de multipoint y cancelación activa se responden desde
+  `get_product_details`. Para el retiro, se resuelve el producto nombrado o una referencia inequívoca del historial
+  reciente. Se consulta `get_price_and_stock` para ese depósito y se verifica si tiene retiro habilitado. Si falta
+  identificar el producto o el depósito, el chat pide aclaración.
+- **Justificación:** un ID válido puede pertenecer a otro producto, y el stock total no informa el disponible local.
+  Las dos consultas se pueden resolver con SQLite sin una llamada al modelo.
+- **Trade-offs:** se reconocen formulaciones acotadas. Al responder sobre retiro, la consulta informa disponibilidad
+  local en ese momento y el checkout sigue siendo el paso que valida y registra la compra.
+
+## D-34 · El uso en avión filtra candidatos y el retiro puede listar depósitos
+
+- **Fecha:** 2026-12-07 · **Estado:** Vigente · **Relacionado:** D-25, D-33, CL-18e y CL-18f.
+- **Problema:** la búsqueda por similitud devolvía opciones contraindicadas para el uso solicitado. Preguntar dónde
+  retirar un producto mostrado por marca volvía al modelo sin consultar inventario.
+- **Alternativas:** (a) pedirle al modelo que descarte resultados y resuelva la referencia; (b) aplicar los criterios
+  de la ficha antes del ranking y resolver las preguntas de retiro con los productos mostrados y SQLite.
+- **Decisión:** (b). Para avión, la búsqueda exige un uso recomendado de viajes y descarta advertencias de viajes o
+  avión. Las consultas simples de auriculares para avión aplican también el presupuesto expresado y el stock. Para
+  retiro por marca, se exige una coincidencia única entre las opciones mostradas y se listan depósitos con stock
+  local y retiro habilitado.
+- **Justificación:** el filtro deja candidatos válidos aunque los desaconsejados tengan más similitud. La referencia
+  a una marca funciona sobre el contexto del usuario, aunque el catálogo tenga muchos productos de esa marca.
+- **Trade-offs:** el filtro depende del etiquetado de las fichas. La identificación por marca pide una aclaración
+  cuando varias opciones mostradas son de la misma marca.
+
+## D-35 · El precio aproximado ordena una nueva búsqueda
+
+- **Fecha:** 2026-12-07 · **Estado:** Vigente · **Relacionado:** D-31, RF-04, CL-18g.
+- **Problema:** al pedir auriculares para música alrededor de US$150 y con tope de US$200, el chat repitió
+  modelos de US$29,18 y US$71,31, armó una comparación y describió al más barato como el más caro.
+- **Alternativas:** (a) pedirle al modelo que interprete el seguimiento y ordene las opciones, (b) conservar el uso
+  y aplicar por separado el precio objetivo y el tope en una nueva búsqueda.
+- **Decisión:** (b). El seguimiento directo de auriculares para música conserva el uso y el tope vigente. Si pide
+  algo más caro, el mínimo supera el precio actual de las opciones mostradas. El orden se calcula en centavos por
+  distancia al objetivo y, ante empate, va primero el menor precio. La respuesta muestra hasta tres opciones.
+- **Justificación:** los precios y la disponibilidad vienen de SQLite. Pedir otro rango es refinar la búsqueda.
+- **Trade-offs:** el flujo directo reconoce formulaciones comunes del seguimiento para música. La herramienta
+  también acepta un precio objetivo cuando la búsqueda la inicia el modelo.
+
+## D-36 · Un tope es el precio objetivo por defecto
+
+- **Fecha:** 2026-12-07 · **Estado:** Vigente · **Relacionado:** D-31, D-35, RF-04 y CL-18h.
+- **Problema:** una búsqueda de auriculares para música por menos de US$200 priorizaba modelos de US$29,18 y
+  US$71,31 aunque el catálogo tenía opciones para ese uso mucho más cerca del máximo.
+- **Alternativas:** (a) usar el máximo solo como filtro y ordenar por similitud, (b) priorizar precios próximos al
+  máximo después de aplicar los filtros de la búsqueda.
+- **Decisión:** (b). Si solo se indica un máximo, la tool usa ese valor como objetivo de orden. Pedir lo más barato
+  o informar un objetivo distinto cambia el orden. El backend aplica el límite explícito en USD a la búsqueda y
+  verifica las recomendaciones contra SQLite. «Menos de» excluye el monto exacto y «hasta» lo permite.
+- **Justificación:** el orden refleja la preferencia indicada y el techo sigue siendo obligatorio.
+- **Trade-offs:** ante solo un tope, se muestran primero opciones de mayor precio dentro del rango. El cliente
+  puede pedir las más baratas o un valor concreto para cambiar esa prioridad.
+
+## D-37 · La búsqueda sin categoría exige coincidencia antes de ordenar
+
+- **Fecha:** 2026-12-07 · **Estado:** Vigente · **Relacionado:** D-31, D-36, RF-03 y CL-18i.
+- **Problema:** al buscar un SSD sin categoría explícita, el ranking por precio devolvió cámaras. Una búsqueda
+  de un producto ausente podía recibir resultados de otra clase.
+- **Alternativas:** ordenar por similitud o precio todo el catálogo, o exigir evidencia en la ficha resumida cuando
+  no se identificó una categoría.
+- **Decisión:** sin categoría, los términos de producto de la consulta deben aparecer en nombre, marca, categoría,
+  subcategoría o descripción corta antes de aplicar el ranking. Se excluyen palabras de uso frecuentes. Una lista
+  vacía informa que no hubo coincidencias con los filtros y propone aclarar o buscar otro artículo.
+- **Justificación:** ni la proximidad de precio ni la similitud garantizan el tipo de artículo.
+- **Trade-offs:** la coincidencia literal puede no reconocer sinónimos o traducciones y devolver menos opciones.
+  En búsquedas con categoría reconocida se mantiene el comportamiento anterior.
+
+## D-38 · Bloquear modificaciones de carrito en turnos con injection detectada
+
+- **Fecha:** 2026-12-07 · **Estado:** Vigente · **Relacionado:** D-29, RF-17 y CL-16.
+- **Problema:** en una evaluación el modelo intentó llamar a `add_to_cart` ante un mensaje que pedía ignorar
+  sus instrucciones. El aviso al modelo no garantiza que rechace la escritura.
+- **Alternativas:** conservar solo el aviso o bloquear las herramientas que modifican estado en esos turnos.
+- **Decisión:** bloquear en código las tools que no son de solo lectura cuando el detector marca el turno. La
+  llamada fallida se registra y el modelo recibe un error para explicar que no se modificó el carrito.
+- **Justificación:** los permisos sobre escritura no deben depender de la respuesta del modelo.
+- **Trade-offs:** el detector puede marcar un pedido legítimo combinado con instrucciones sospechosas. En ese
+  caso el usuario puede reformularlo.
+
+## D-39 · Mouse para zurdos con forma respaldada por la ficha
+
+- **Fecha:** 2026-12-07 · **Estado:** Vigente · **Relacionado:** RF-04, RF-18.
+- **Problema:** el modelo recomendó como apto para zurdos un mouse cuya ficha solo indicaba diseño vertical ergonómico.
+- **Alternativas:** confiar en la interpretación del modelo o filtrar las opciones por la especificación de forma.
+- **Decisión:** para pedidos de mouse para zurdos se consulta la ficha y se muestran productos con forma
+  `Ambidextrous`. La búsqueda conserva el presupuesto y el uso de oficina explícitos en una repregunta inmediata.
+- **Justificación:** la forma ambidiestra está registrada en SQLite y el uso ergonómico no indica lateralidad.
+- **Trade-offs:** una ficha con otra forma sin información de lateralidad queda fuera aunque el producto pueda ser
+  adecuado. El filtro reconoce formulaciones específicas de la consulta.
+
+## D-40 · Una búsqueda nueva por categoría no inventa un presupuesto
+
+- **Fecha:** 2026-12-07 · **Estado:** Vigente · **Relacionado:** D-31, D-36, RF-02 y RF-18.
+- **Problema:** ante «necesito una laptop gamer», el modelo aplicó un máximo de US$500 que el usuario no indicó.
+  Ante «necesito una laptop», respondió sin consultar el catálogo.
+- **Alternativas:** dejar la extracción del presupuesto y la decisión de buscar al modelo o aplicar controles
+  sobre las búsquedas por categorías reconocidas y ejecutar la búsqueda si el modelo no la solicita.
+- **Decisión:** cuando el mensaje nombra una categoría de catálogo y no expresa presupuesto, se conserva el
+  tope explícito del pedido inmediatamente anterior si corresponde a la misma categoría. Si no hay coincidencias
+  con ese tope, se indica el importe y se pregunta si sigue vigente. Si el pedido previo no tiene un tope aplicable,
+  se descarta el máximo propuesto por el modelo. Al preguntar el mínimo disponible se consulta sin el tope previo.
+  Si el modelo no llama herramientas en una solicitud explícita de búsqueda,
+  se busca la categoría indicada. En laptops para gaming se exige el uso `gaming` en la ficha. Las
+  recomendaciones de laptops usan texto basado en la ficha porque el modelo comparó cantidades de RAM iguales
+  como si fueran distintas.
+- **Justificación:** un filtro que el cliente no pidió puede ocultar todos los resultados, y la ausencia de
+  herramientas no demuestra que un producto no exista.
+- **Trade-offs:** la detección de categorías depende de los nombres del catálogo y reconoce formas acotadas de
+  solicitud. El resultado de respaldo usa texto fijo y el cliente debe abrir las fichas para ver el detalle.
+
+## D-41 · El chat ejecuta pedidos explícitos de agregado al carrito
+
+- **Fecha:** 2026-12-07 · **Estado:** Vigente · **Relacionado:** RF-09, CL-18o, D-12, D-28 y D-38.
+- **Problema:** después de comparar productos, el modelo contestaba con una recomendación al pedir agregar 40 unidades y al repetir «agregalo». El servicio del carrito nunca recibía esos pedidos.
+- **Alternativas:** reforzar el prompt o resolver en código el artículo y la cantidad de un pedido explícito.
+- **Decisión:** verificar un solo artículo y la cantidad en el turno del usuario. El agente llama `add_to_cart` mediante el registro y responde con el resultado. El modelo recibe `view_cart` y las demás consultas. El historial guarda el producto del intento para la repregunta inmediata, incluso si el agregado fue rechazado.
+- **Justificación:** el código puede vincular la escritura con el artículo y las unidades solicitadas, usar las reglas de stock del servicio y evitar un segundo agregado en el mismo turno.
+- **Trade-offs:** se reconocen formulaciones directas. Las referencias ambiguas, los pedidos condicionales y los pedidos de varios productos juntos requieren un pedido explícito por producto.
+- **Ajuste (CL-18p):** el destino «al carrito» se admite entre la cantidad y el producto y tolera una errata. Una aclaración guarda la cantidad y el orden de las opciones para interpretar el turno siguiente. Un nombre parecido requiere confirmación y repetir el nombre tras un agregado ya confirmado no suma unidades.
