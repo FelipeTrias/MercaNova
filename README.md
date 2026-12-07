@@ -35,6 +35,12 @@ la conexión). Quedan guardados en el volumen `ollama-models` y no se vuelven a 
 (faster-whisper `small`) lo baja el backend en segundo plano al arrancar y queda en el volumen `whisper-models`;
 hasta que termina, el botón de micrófono responde "no disponible" y el chat por texto funciona normal (D-30).
 
+> **La primera vez, el asistente tarda en estar listo.** En una prueba desde un clone limpio, la descarga de los
+> modelos (~5 GB) tardó ~26 min. El catálogo, el carrito y el checkout funcionan desde el primer minuto; el chat
+> responde "no disponible" hasta que la descarga termina y el backend carga los modelos y arma el índice de
+> búsqueda (D-41). Para seguirlo: `docker compose logs -f ollama-init` (descarga) y
+> `docker compose logs -f backend` (aparece "Prompt del asistente en caché" y "Índice RAG construido").
+
 Al arrancar, el backend crea las tablas y carga el Excel en SQLite si la base está vacía. Para recargar el catálogo
 desde cero: `cd backend && uv run python -m app.seed --reset` (borra también carritos y órdenes de prueba).
 

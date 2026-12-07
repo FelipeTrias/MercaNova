@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Product
 from app.rag.document_builder import build_catalog_documents
+from app.rag import ingest
 from app.rag.embeddings import EmbeddingError, OllamaEmbedder
 from app.rag.ingest import EMBEDDINGS_WARM_UP_TIMEOUT_SECONDS, ensure_index, index_with_retries, ingest_catalog, warm_up_embeddings
 from app.rag.vector_store import ProductVectorStore, VectorStoreError
@@ -91,6 +92,17 @@ def test_index_with_retries_se_rinde_despues_del_maximo(engine: Engine) -> None:
     result = index_with_retries(engine, lambda: memory_index(BrokenEmbedder()), max_attempts=2, retry_seconds=0, sleep=lambda _s: None)
 
     assert result.status == "unavailable"
+
+
+# Clone limpio: los 40 reintentos se agotaban mientras ollama-init bajaba bge-m3 (~26 min) (D-41).
+def test_indexacion_en_segundo_plano_espera_a_bge_m3_antes_de_reintentar(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    steps: list[str] = []
+    monkeypatch.setattr(ingest, "wait_for_models", lambda _url, models, *, timeout_seconds: steps.append(f"wait {models[0]}") or True)
+    monkeypatch.setattr(ingest, "index_with_retries", lambda _engine: steps.append("index"))
+
+    ingest._safe_index(engine)
+
+    assert steps == [f"wait {ingest.get_settings().embedding_model}", "index"]
 
 
 def test_vector_store_filtra_por_ids_y_valida_argumentos(db: Session) -> None:

@@ -622,3 +622,27 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   igual desde el principio); los modelos ocupan memoria todo el día; la indexación inicial de 360 productos con bge-m3
   en CPU es más lenta. El tope de 128 tokens corta la respuesta si el modelo la escribe en la fase de tools: el agente
   la pide de nuevo en la llamada final (una llamada más, ~15-30 s, en vez de esperar 60 s). Revisar si cambia la GPU.
+
+## D-41 · La precarga y el índice RAG esperan a que ollama-init termine de bajar los modelos
+
+- **Fecha:** 2026-12-07 · **Estado:** Vigente · **Relacionado:** RNF-01, RNF-07, D-26, D-32, `backend/app/ollama_models.py`
+- **Problema:** en la prueba desde un clone limpio (sin GPU, volúmenes vacíos, README al pie de la letra) el stack
+  levantó en 74 s, pero `ollama-init` tardó ~26 min en bajar `qwen2.5:7b` y `bge-m3`. El backend solo depende de que
+  Ollama responda, así que la precarga (D-32) pidió un modelo que no existía y se rindió, y la indexación agotó sus 40
+  reintentos (~10 min) antes de que terminara la descarga. Resultado: la primera pregunta cayó en el fallback y la
+  búsqueda quedó con texto simple hasta reiniciar el backend. Es lo primero que vería el docente.
+- **Alternativas:** (a) que el backend dependa de `ollama-init: service_completed_successfully` en compose; (b) subir
+  los reintentos de la indexación; (c) que la precarga y la indexación consulten `/api/tags` de Ollama y esperen a que
+  aparezca cada modelo, con un plazo largo.
+- **Decisión:** (c). `wait_for_models` consulta `/api/tags` cada 15 s hasta que el modelo aparece o vencen
+  `OLLAMA_MODELS_WAIT_SECONDS` (60 min por defecto). La precarga espera el modelo de chat antes de cargarlo y bge-m3
+  antes de los embeddings; la indexación espera bge-m3 antes de sus reintentos. Un nombre sin tag (`bge-m3`) coincide
+  con `bge-m3:latest`.
+- **Justificación:** con (a) la API, el catálogo y el carrito no levantarían hasta terminar la descarga, y si
+  `ollama-init` falla (sin red) el backend no arranca nunca; hoy la app se puede usar sin el asistente mientras baja.
+  (b) es adivinar un número que depende de la conexión de cada uno. (c) espera exactamente lo necesario y loguea qué
+  falta y cómo resolverlo (`ollama pull ...`).
+- **Trade-offs:** hasta que terminan la descarga y la precarga, el chat responde con el fallback; el README lo avisa y
+  explica cómo seguir la descarga. Si la descarga tarda más de 60 min, la precarga se saltea y la indexación vuelve a los
+  reintentos de D-26; con una conexión lenta hay que subir `OLLAMA_MODELS_WAIT_SECONDS`. Se agregan dos hilos que
+  consultan Ollama cada 15 s durante la descarga.

@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db.models import Product
+from app.ollama_models import wait_for_models
 from app.rag.document_builder import build_catalog_documents
 from app.rag.embeddings import Embedder, EmbeddingError, OllamaEmbedder
 from app.rag.vector_store import ProductVectorStore, VectorStoreError, open_persistent_store
@@ -140,8 +141,11 @@ def start_background_indexing(engine: Engine) -> threading.Thread:
     return thread
 
 
+# Espera a que bge-m3 esté descargado antes de los reintentos: si no, se agotaban durante la descarga (D-41).
 def _safe_index(engine: Engine) -> None:
+    settings = get_settings()
     try:
+        wait_for_models(settings.ollama_base_url, [settings.embedding_model], timeout_seconds=settings.ollama_models_wait_seconds)
         index_with_retries(engine)
     except Exception:  # noqa: BLE001  (un error del índice nunca tira abajo la API)
         logger.exception("Falló la indexación del catálogo en segundo plano.")
