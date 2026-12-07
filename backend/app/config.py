@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     # bge-m3 en CPU por defecto: en una GPU chica compite con el modelo de chat y lo desaloja (D-32).
     embedding_use_gpu: bool = False
     # Cuánto esperan la precarga y la indexación a que ollama-init termine de bajar los modelos (D-41).
-    ollama_models_wait_seconds: int = Field(default=3600, ge=0, le=14400)
+    ollama_models_warn_seconds: int = Field(default=1800, ge=0, le=14400)
 
     # Voz (D-30)
     whisper_model: str = "small"

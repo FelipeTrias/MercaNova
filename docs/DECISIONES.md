@@ -633,16 +633,22 @@ como "Reemplazada por D-NN" y la nueva explica qué cambió.
   búsqueda quedó con texto simple hasta reiniciar el backend. Es lo primero que vería el docente.
 - **Alternativas:** (a) que el backend dependa de `ollama-init: service_completed_successfully` en compose; (b) subir
   los reintentos de la indexación; (c) que la precarga y la indexación consulten `/api/tags` de Ollama y esperen a que
-  aparezca cada modelo, con un plazo largo.
-- **Decisión:** (c). `wait_for_models` consulta `/api/tags` cada 15 s hasta que el modelo aparece o vencen
-  `OLLAMA_MODELS_WAIT_SECONDS` (60 min por defecto). La precarga espera el modelo de chat antes de cargarlo y bge-m3
-  antes de los embeddings; la indexación espera bge-m3 antes de sus reintentos. Un nombre sin tag (`bge-m3`) coincide
-  con `bge-m3:latest`.
+  aparezca cada modelo, con un plazo largo; (d) como (c), pero sin plazo: esperar hasta que el modelo aparezca.
+- **Decisión:** (d). `wait_for_models` consulta `/api/tags` cada 15 s hasta que el modelo aparece, sin rendirse.
+  Si pasan `OLLAMA_MODELS_WARN_SECONDS` (30 min por defecto) loguea una vez un aviso con el `ollama pull` a mano y
+  sigue esperando. La precarga espera el modelo de chat antes de cargarlo y bge-m3 antes de los embeddings; la
+  indexación espera bge-m3 antes de sus reintentos. Un nombre sin tag (`bge-m3`) coincide con `bge-m3:latest`.
+  Primero se eligió (c) con 60 min de plazo, pero en la segunda prueba desde un clone limpio (mismo equipo, otra
+  hora) la descarga tardó 92 min: venció el plazo y el índice se rindió igual. Cualquier plazo es adivinar.
+  La misma prueba mostró un segundo problema: sin GPU y con la máquina cargada, la carga en frío de bge-m3 tardó
+  375 s (medida sin timeout) y la de qwen más de 300 s. Si el cliente corta antes, Ollama cancela la carga y el
+  siguiente intento empieza de cero, así que con los 60 s de cada reintento del índice nunca terminaba. Por eso la
+  primera carga de cada modelo (precarga de qwen y de bge-m3, y la indexación antes de sus reintentos) tiene 30 min
+  de margen; corre en hilos aparte y no bloquea la API.
 - **Justificación:** con (a) la API, el catálogo y el carrito no levantarían hasta terminar la descarga, y si
   `ollama-init` falla (sin red) el backend no arranca nunca; hoy la app se puede usar sin el asistente mientras baja.
-  (b) es adivinar un número que depende de la conexión de cada uno. (c) espera exactamente lo necesario y loguea qué
-  falta y cómo resolverlo (`ollama pull ...`).
+  (b) y (c) adivinan un número que depende de la conexión de cada uno (26 min en una prueba, 92 en otra). (d) espera
+  exactamente lo necesario y loguea qué falta y cómo resolverlo (`ollama pull ...`).
 - **Trade-offs:** hasta que terminan la descarga y la precarga, el chat responde con el fallback; el README lo avisa y
-  explica cómo seguir la descarga. Si la descarga tarda más de 60 min, la precarga se saltea y la indexación vuelve a los
-  reintentos de D-26; con una conexión lenta hay que subir `OLLAMA_MODELS_WAIT_SECONDS`. Se agregan dos hilos que
-  consultan Ollama cada 15 s durante la descarga.
+  explica cómo seguir la descarga. Si `ollama-init` falla y nadie baja los modelos, los dos hilos consultan Ollama cada
+  15 s para siempre (son livianos y daemon) y el chat sigue en fallback; el aviso del log dice cómo resolverlo.

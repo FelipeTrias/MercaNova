@@ -25,7 +25,8 @@ from app.rag.embeddings import Embedder, EmbeddingError, OllamaEmbedder
 from app.rag.vector_store import ProductVectorStore, VectorStoreError, open_persistent_store
 
 logger = logging.getLogger("mercanova.rag")
-EMBEDDINGS_WARM_UP_TIMEOUT_SECONDS = 300.0
+# Cargar bge-m3 en frío en CPU llegó a tardar 375 s; si el cliente corta antes, Ollama cancela la carga (D-41).
+EMBEDDINGS_WARM_UP_TIMEOUT_SECONDS = 1800.0
 
 BACKGROUND_MAX_ATTEMPTS = 40
 BACKGROUND_RETRY_SECONDS = 15.0
@@ -141,11 +142,13 @@ def start_background_indexing(engine: Engine) -> threading.Thread:
     return thread
 
 
-# Espera a que bge-m3 esté descargado antes de los reintentos: si no, se agotaban durante la descarga (D-41).
+# Espera a que bge-m3 esté descargado y lo carga con margen largo antes de los reintentos (D-41): si no, se agotaban
+# durante la descarga, y en CPU el timeout de 60 s de cada intento cancelaba la carga en frío.
 def _safe_index(engine: Engine) -> None:
     settings = get_settings()
     try:
-        wait_for_models(settings.ollama_base_url, [settings.embedding_model], timeout_seconds=settings.ollama_models_wait_seconds)
+        wait_for_models(settings.ollama_base_url, [settings.embedding_model], warn_after_seconds=settings.ollama_models_warn_seconds)
+        warm_up_embeddings()
         index_with_retries(engine)
     except Exception:  # noqa: BLE001  (un error del índice nunca tira abajo la API)
         logger.exception("Falló la indexación del catálogo en segundo plano.")

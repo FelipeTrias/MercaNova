@@ -41,16 +41,17 @@ def prime_prompt_cache(llm: LLMClient, registry: ToolRegistry) -> bool:
     return True
 
 
-# Espera a que el modelo esté descargado: en un clone limpio ollama-init tarda ~26 min (D-41).
-def _model_ready(settings: Settings, model: str) -> bool:
-    return wait_for_models(settings.ollama_base_url, [model], timeout_seconds=settings.ollama_models_wait_seconds)
+# Espera a que el modelo esté descargado: en un clone limpio ollama-init tardó entre 26 y 92 min (D-41).
+def _wait_for_model(settings: Settings, model: str) -> None:
+    wait_for_models(settings.ollama_base_url, [model], warn_after_seconds=settings.ollama_models_warn_seconds)
 
 
 # Punto de entrada del hilo de precarga (main.py).
 def warm_up_assistant(settings: Settings) -> None:
     """Carga el modelo de chat, su prompt y el modelo de embeddings, en ese orden, cuando ya están descargados."""
-    chat_ready = settings.llm_provider != "ollama" or _model_ready(settings, settings.llm_model)
-    if chat_ready and warm_up_llm(settings):
+    if settings.llm_provider == "ollama":
+        _wait_for_model(settings, settings.llm_model)
+    if warm_up_llm(settings):
         prime_prompt_cache(create_llm_client(settings), build_registry())
-    if _model_ready(settings, settings.embedding_model):
-        warm_up_embeddings()
+    _wait_for_model(settings, settings.embedding_model)
+    warm_up_embeddings()

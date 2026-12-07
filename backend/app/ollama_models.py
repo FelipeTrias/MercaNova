@@ -3,7 +3,8 @@
 En un clone limpio `ollama-init` tarda ~26 min en bajar qwen2.5:7b y bge-m3, pero el backend arranca apenas Ollama
 responde. La precarga (D-32) y la indexación del RAG (D-26) se rendían antes de que terminara la descarga: la primera
 pregunta caía en el fallback y la búsqueda quedaba con texto simple hasta reiniciar el backend. Ahora las dos esperan
-acá, consultando `/api/tags`, hasta que los modelos aparecen o vence el plazo.
+acá, consultando `/api/tags`, hasta que los modelos aparecen. No hay plazo: en la segunda prueba la descarga tardó
+92 min. Pasado `warn_after_seconds` se loguea una vez cómo bajarlos a mano y se sigue esperando.
 """
 
 import logging
@@ -38,22 +39,21 @@ def _listed_models(client: httpx.Client) -> set[str] | None:
     return {name for item in models for name in (item.get("name"), item.get("model")) if isinstance(name, str)}
 
 
-# Consulta /api/tags cada `poll_seconds` hasta que estén todos los modelos o venza el plazo.
+# Consulta /api/tags cada `poll_seconds` hasta que estén todos los modelos, sin rendirse nunca.
 def wait_for_models(
     base_url: str,
     models: Iterable[str],
     *,
-    timeout_seconds: float,
+    warn_after_seconds: float,
     poll_seconds: float = MODELS_POLL_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
     transport: httpx.BaseTransport | None = None,
-) -> bool:
-    """Devuelve True si los modelos están disponibles. Nunca lanza: si vence el plazo, lo loguea y devuelve False."""
+) -> None:
+    """Vuelve cuando los modelos están disponibles. Nunca lanza; si tarda más de `warn_after_seconds`, lo avisa una vez."""
     wanted = list(models)
     started = clock()
-    deadline = started + timeout_seconds
-    announced = False
+    announced = warned = False
     with httpx.Client(base_url=base_url, timeout=TAGS_TIMEOUT_SECONDS, transport=transport) as client:
         while True:
             listed = _listed_models(client)
@@ -61,14 +61,15 @@ def wait_for_models(
             if not missing:
                 if announced:
                     logger.info("Modelos disponibles en Ollama después de %.0f s: %s", clock() - started, ", ".join(wanted))
-                return True
-            if clock() >= deadline:
-                logger.error(
-                    "Ollama no tiene %s después de %.0f s. Revisá los logs de ollama-init o corré: ollama pull %s",
-                    ", ".join(missing), timeout_seconds, " && ollama pull ".join(missing),
-                )
-                return False
+                return
             if not announced:
                 logger.info("Esperando a que Ollama termine de descargar %s (ollama-init).", ", ".join(missing))
                 announced = True
+            if not warned and clock() - started >= warn_after_seconds:
+                logger.warning(
+                    "Ollama todavía no tiene %s después de %.0f s; se sigue esperando. Revisá los logs de ollama-init "
+                    "o corré: ollama pull %s",
+                    ", ".join(missing), warn_after_seconds, " && ollama pull ".join(missing),
+                )
+                warned = True
             sleep(poll_seconds)
