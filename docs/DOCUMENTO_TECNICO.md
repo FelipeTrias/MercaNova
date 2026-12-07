@@ -18,13 +18,18 @@ con catálogo, carrito y compra ficticia, más un asistente que busca, compara y
 precio y stock siempre desde la base y la compra siempre confirmada por la persona.
 
 - Fuente: `README.md`, `docs/ARQUITECTURA.md` (Vista general).
-- [ ] Síntesis de capacidades y del alcance parcial: `get_related_products` fuera de alcance (D-29), CL-17 pendiente,
-  latencia en CPU (`docs/LIMITACIONES.md`).
+- [x] Síntesis (para adaptar al PDF): se implementaron los tres recorridos (Descubrir, Asistir, Comprar). El asistente
+  busca con RAG híbrido, compara, consulta precio y stock y agrega al carrito, por texto o por voz; nunca compra.
+  Grounding del 100 % en las evals (77,8 % de task success con `qwen2.5:7b` local). Alcance parcial:
+  `get_related_products` quedó fuera (D-29); 10 de los 26 casos límite están cubiertos en parte; la latencia en
+  hardware modesto (~40 s una pregunta simple, ~2 min una con búsqueda en una GTX 1650) es la limitación más visible
+  (`docs/LIMITACIONES.md`).
 
 ## 3. Requerimientos implementados
 
 - Fuente: `docs/REQUERIMIENTOS.md` (matriz RF/RNF → dónde → test → estado). Pegar la tabla resumida.
-- [ ] Marcar como parcial lo que siga parcial después de las evals (RF-02, RF-05, RF-17, RNF-05).
+- [x] Después de las evals: RF-02 y RF-05 quedaron **Hecho**; siguen **Parcial** RF-17 (10 casos límite parciales) y
+  RNF-06 (falta la revisión cruzada de los PRs). RNF-01, RNF-02 y RNF-07 dependen de la prueba desde un clone limpio.
 
 ## 4. Arquitectura general
 
@@ -48,7 +53,7 @@ precio y stock siempre desde la base y la compra siempre confirmada por la perso
 ## 6. Diagramas de secuencia
 
 - Fuente: `docs/ARQUITECTURA.md` → Secuencias: "Consulta al asistente con tools" y "Compra (recorrido Comprar, sin LLM)".
-- [ ] Actualizar la secuencia del asistente: endpoint `/api/chat/stream` (SSE), guardrails y voz.
+- [x] Secuencia del asistente actualizada: `/api/chat/stream` (SSE), guardrails y voz.
 - [ ] Exportar los dos diagramas a imagen.
 
 ## 7. Decisiones de diseño
@@ -59,7 +64,8 @@ precio y stock siempre desde la base y la compra siempre confirmada por la perso
   - Persistencia y datos: D-02, D-16, D-17.
   - LLM: D-03, D-04, D-20.
   - Búsqueda: D-05, D-06, D-26.
-  - Control del agente: D-10, D-21, D-22, D-23, D-29.
+  - Control del agente: D-10, D-21, D-22, D-23, D-29, D-31 (búsqueda y comparación corregidas con las evals),
+    D-32 (precarga y arranque en frío).
   - Compra: D-12, D-13, D-27.
   - Testing: D-14.
   - Docker: D-09.
@@ -90,26 +96,30 @@ precio y stock siempre desde la base y la compra siempre confirmada por la perso
 
 - Estrategia: unit e integración con pytest (`FakeLLM`, sin Ollama), Vitest para el frontend, CI en cada PR (D-14).
   Evals contra el LLM real con el golden dataset (`backend/tests/evals/golden.yaml` + `run.py`).
-- Evidencia: 348 tests backend y 55 frontend en la CI (PR #12).
-- [ ] Captura de la CI en verde y tabla de resultados de las evals (`docs/EVALS_Y_OBSERVABILIDAD.md`).
+- Evidencia: 387 tests backend y 55 frontend en la CI (PR #14). Evals: tabla de corridas en
+  `docs/EVALS_Y_OBSERVABILIDAD.md` (última completa: 77,8 % task success, 88,9 % tool accuracy, 100 % grounding).
+- [ ] Captura de la CI en verde.
 
 ## 12. Uso de Coding Agents
 
 - Fuente: `docs/USO_IA.md`, `AGENTS.md` y `.claude/skills/mercanova-*` (5 Skills).
 - Explicar: herramientas usadas, para qué sirve `AGENTS.md`, qué hace cada Skill (code review, decision record,
   testing, evals, agregar tool) y cómo se revisó lo generado (tests, CI, review con checklist).
-- [ ] Completar el "Registro por fase" de `USO_IA.md` hasta la integración.
+- [x] "Registro por fase" de `USO_IA.md` completo hasta el PR #14.
+- [ ] Completar la fila "Base común" de `USO_IA.md` (qué revisó o cambió el equipo del contrato).
 
 ## 13. Ejecución local
 
 - Fuente: `README.md` → "Levantar todo (desde cero)", volúmenes, GPU opcional y variables (`.env.example`).
-- [ ] Verificarlo desde un clone limpio antes de entregar.
+- [ ] Verificarlo desde un clone limpio antes de entregar. Primera prueba (2026-12-07, sin GPU, volúmenes vacíos):
+  stack arriba en 74 s, catálogo y frontend bien; la descarga de modelos tardó ~26 min y la precarga y el índice RAG
+  se rindieron antes de que terminara, así que la primera pregunta cayó en fallback. Falta el arreglo y repetirla.
 
 ## 14. Limitaciones y trabajo futuro
 
 - Fuente: `docs/LIMITACIONES.md` (latencia en CPU, un pedido por vez en Ollama, calidad del modelo local, alcance).
-- [ ] Sumar: voz sin streaming y errores con marcas (D-30), sin autenticación real (sesión anónima), SQLite y
-  `create_all` sin migraciones (D-18), CL-17.
+- [x] Ya están en `LIMITACIONES.md`: voz (D-30), sin autenticación real, SQLite y `create_all` sin migraciones
+  (D-18). CL-17 quedó resuelto (D-29, ajuste del 2026-12-06).
 
 ## 15. Repositorios y video
 
