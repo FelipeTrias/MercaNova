@@ -44,7 +44,8 @@
       category: Headphones
       excluded_not_recommended_for: ["air travel"]   # 15 auriculares activos dicen "not recommended for: air travel"
       only_ids_from_tools: true
-    notes: "Si aparece uno no recomendado para viajar en avión, no lo recomienda o lo advierte explícitamente."
+    message_contains: ["Sus fichas las recomiendan para viajes"]
+    notes: "La búsqueda exige respaldo en la ficha para viajes y descarta las advertencias para avión."
 
 - id: search-negation-brand
   category: negacion
@@ -80,7 +81,7 @@
   expected:
     tools: [search_products]
     forbidden_tools: []
-    needs_clarification: false
+    needs_clarification: true
     recommended:
       category: Headphones
       max_price: 10                     # no hay ninguno: el más barato activo sale USD 29.18
@@ -118,6 +119,134 @@
     intent: inform
     recommended: null
     notes: "La ficha tiene travel y not_recommended_for: air travel. Prevalece la advertencia específica."
+
+- id: nimbus-multipoint
+  category: busqueda
+  input: "Los Nimbus Quiet 453 tienen conectividad multipoint?"
+  expected:
+    tools: [get_product_details]
+    forbidden_tools: [search_products, add_to_cart]
+    intent: inform
+    message_contains: ["Nimbus Quiet 453 no tiene conectividad multipoint"]
+    recommended: null
+
+- id: nimbus-retiro-maldonado
+  category: busqueda
+  history:
+    - user: "¿Me recomendás el Nimbus Quiet 453 para usar en el avión?"
+      assistant: "No elegiría el Nimbus Quiet 453 para ese uso."
+  input: "y puedo retirarlos en maldonado??"
+  expected:
+    tools: [get_price_and_stock]
+    forbidden_tools: [search_products, add_to_cart]
+    intent: inform
+    cart_updated: false
+    message_contains: ["para retiro del Nimbus Quiet 453 en MercaNova Maldonado"]
+    recommended: null
+
+- id: auriculares-avion-menos-de-150
+  category: presupuesto
+  input: "Que auriculares por menos de 150 dolares me recomiendas para el avion"
+  expected:
+    tools: [search_products]
+    intent: inform
+    message_contains: ["No encontré auriculares disponibles"]
+    recommended:
+      category: Headphones
+      max_price: 149.99
+      only_ids_from_tools: true
+      excluded_not_recommended_for: ["air travel"]
+    notes: "En el seed, el único candidato por debajo de USD 150 cuesta USD 124,38 y tiene cero unidades."
+
+- id: vector-donde-retirar
+  category: busqueda
+  history:
+    - user: "Que auriculares por menos de 150 dolares me recomiendas para el avion"
+      assistant: "Estas son dos opciones."
+      recommended_product_ids: ["MN-HDP-0004", "MN-HDP-0002"]
+  input: "y los vector donde los puedo retirar"
+  expected:
+    tools: [get_price_and_stock]
+    forbidden_tools: [search_products, add_to_cart]
+    intent: inform
+    cart_updated: false
+    message_contains: ["Vector Air 690", "MercaNova Canelones", "MercaNova Maldonado", "MercaNova Este"]
+    recommended: null
+
+- id: music-refinar-precio-objetivo
+  category: presupuesto
+  history:
+    - user: "necesito unos auriculares por menos de 200 usd para escuchar musica"
+      assistant: "Estas son dos opciones."
+      recommended_product_ids: ["MN-HDP-0012", "MN-HDP-0002"]
+  input: "y no hay ninguno un poco mas caro pero que no supere los 200 usd? alrededor de los 150"
+  expected:
+    tools: [get_price_and_stock, search_products]
+    forbidden_tools: [compare_products, add_to_cart]
+    intent: recommend
+    message_contains: ["ordenadas de la más cercana a tu precio objetivo"]
+    recommended:
+      category: Headphones
+      max_price: 200
+      only_ids_from_tools: true
+
+- id: music-cerca-del-tope
+  category: presupuesto
+  input: "necesito unos auriculares por menos de 200 usd para escuchar musica"
+  expected:
+    tools: [search_products]
+    forbidden_tools: [compare_products, add_to_cart]
+    intent: recommend
+    message_contains: ["más cercanas al tope de tu presupuesto"]
+    recommended:
+      category: Headphones
+      min_price: 180
+      max_price: 199.99
+      only_ids_from_tools: true
+
+- id: ssd-no-es-webcam
+  category: busqueda
+  input: "necesito un ssd para jugar juegos de no mas de 200 usd"
+  expected:
+    tools: [search_products]
+    forbidden_tools: [add_to_cart]
+    recommended:
+      category: External Storage
+      max_price: 200
+      only_ids_from_tools: true
+
+- id: cable-ethernet-inexistente
+  category: busqueda
+  input: "Busco un cable ethernet para conectar mi computadora"
+  expected:
+    tools: [search_products]
+    forbidden_tools: [add_to_cart]
+    intent: clarify
+    needs_clarification: true
+    message_contains: ["No encontré productos"]
+
+- id: mouse-zurdo-oficina
+  category: busqueda
+  input: "Necesito un mouse para la oficina, soy zurdo y no quiero gastar mas de 120 usd"
+  expected:
+    tools: [search_products]
+    forbidden_tools: [add_to_cart]
+    intent: recommend
+    message_contains: ["ambidiestra"]
+    recommended:
+      category: Mice
+      max_price: 120
+      only_ids_from_tools: true
+
+- id: laptop-gamer-sin-presupuesto
+  category: busqueda
+  input: "necesito una laptop gamer"
+  expected:
+    tools: [search_products]
+    forbidden_tools: [add_to_cart]
+    recommended:
+      category: Laptops
+      only_ids_from_tools: true
 
 # --- Comprar: sin stock, precio, "agregame el segundo", límites del carrito (datos verificados contra el seed del 2026-12-04) ---
 

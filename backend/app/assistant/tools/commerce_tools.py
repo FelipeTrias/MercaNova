@@ -39,6 +39,7 @@ class ProductIdArgs(BaseModel):
 
     # Parámetro interno; el modelo sigue viendo la tool de stock total.
     warehouse_id: SkipJsonSchema[str | None] = Field(default=None, min_length=1, max_length=40)
+    include_pickup_locations: SkipJsonSchema[bool] = False
 
 
 class AddToCartArgs(BaseModel):
@@ -74,6 +75,8 @@ def _price_and_stock(args: ProductIdArgs, ctx: ToolContext) -> dict[str, Any]:
     if args.warehouse_id is not None:
         result["warehouse_available"] = result.pop("available")
         result.pop("stock_status")
+    elif args.include_pickup_locations and stock.stock_verified and stock.active:
+        result["pickup_locations"] = [location.model_dump() for location in inventory.pickup_locations(ctx.db, args.product_id)]
     if not stock.stock_verified:
         result["message"] = STOCK_NOT_VERIFIED_MESSAGE
     elif not stock.active:

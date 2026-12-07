@@ -36,6 +36,16 @@ def _price(product_id: str = "MN-HEA-0001") -> LLMResponse:
     return FakeLLM.tool_call("get_price_and_stock", {"product_id": product_id})
 
 
+def test_guardrail_descarta_recomendaciones_en_el_tope_exclusivo(db_session: Session) -> None:
+    candidate = _reply(intent="recommend", message="Te recomiendo estos auriculares.", recommended_product_ids=["MN-HEA-0001"])
+    agent, llm = _agent([_price(), candidate, candidate])
+
+    result = agent.run_turn(db_session, SESSION, "Busco auriculares para llamadas por menos de 150 usd")
+
+    assert result.stop_reason == "invalid_output" and result.recommended_product_ids == []
+    assert any("dentro del presupuesto" in message.content for message in llm.calls[-1]["messages"])
+
+
 # ---------- Fuera de tema ----------
 
 

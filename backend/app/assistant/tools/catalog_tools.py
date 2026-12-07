@@ -42,6 +42,10 @@ class SearchProductsArgs(BaseModel):
     min_price: float | None = Field(default=None, ge=0, le=MAX_PRICE_FILTER, allow_inf_nan=False, description="Precio mínimo en USD.")
     max_price: float | None = Field(default=None, ge=0, le=MAX_PRICE_FILTER, allow_inf_nan=False, description="Presupuesto máximo en USD, solo si el usuario dijo uno. No lo inventes.")
     in_stock_only: bool = Field(default=False, description="true para traer solo productos con stock.")
+    for_air_travel: bool = Field(default=False, description="true si el usuario pide opciones para viajar en avión.")
+    recommended_use: str | None = Field(default=None, min_length=1, max_length=60, description="Uso exacto en inglés según la ficha, por ejemplo music.")
+    target_price: float | None = Field(default=None, ge=0, le=MAX_PRICE_FILTER, allow_inf_nan=False, description="Precio objetivo cuando el usuario pide uno distinto del tope. Con orden por relevancia, el objetivo por defecto es max_price.")
+    left_handed: bool = Field(default=False, description="true si el usuario necesita un mouse apto para zurdos.")
     sort: Literal["relevance", "price_asc", "price_desc"] = Field(
         default="relevance", description="'price_asc' si pide los más baratos, 'price_desc' si pide los más caros; si no, 'relevance'."
     )
@@ -68,7 +72,13 @@ def make_catalog_tools(index_factory: Callable[[], SearchIndex] = get_search_ind
             max_price=args.max_price,
             in_stock=args.in_stock_only,
         )
-        outcome = search.search_products(ctx.db, args.query, scope, sort=args.sort, index_factory=index_factory)
+        target_price = args.target_price
+        if target_price is None and args.sort == "relevance":
+            target_price = args.max_price
+        outcome = search.search_products(
+            ctx.db, args.query, scope, sort=args.sort, for_air_travel=args.for_air_travel, recommended_use=args.recommended_use,
+            target_price=target_price, left_handed=args.left_handed, index_factory=index_factory,
+        )
         products = [
             {
                 "product_id": hit.summary.product_id,
@@ -85,9 +95,11 @@ def make_catalog_tools(index_factory: Callable[[], SearchIndex] = get_search_ind
             for hit in outcome.hits
         ]
         ranking = ("semantic" if outcome.semantic else "keyword") if args.sort == "relevance" else args.sort
+        if target_price is not None:
+            ranking = "target_price"
         result: dict[str, Any] = {"products": products, "semantic": outcome.semantic, "ranking": ranking}
         if not products:
-            result["message"] = "No hay productos que cumplan esa búsqueda y esos filtros. Decíselo al usuario y sugerí ampliar el presupuesto o los filtros."
+            result["message"] = "No encontré productos que coincidan con esa búsqueda y sus filtros. ¿Querías decir otro artículo o puedo ayudarte con otra búsqueda?"
         return result
 
     def _details(args: GetProductDetailsArgs, ctx: ToolContext) -> dict[str, Any]:
@@ -100,7 +112,7 @@ def make_catalog_tools(index_factory: Callable[[], SearchIndex] = get_search_ind
             description=(
                 "Busca productos del catálogo por necesidad o descripción y devuelve los 5 más adecuados con sus usos recomendados y no recomendados. "
                 "Usala cuando el usuario describe qué quiere comprar o pide opciones. Pasá el presupuesto en max_price. "
-            "ranking indica si se ordenó por similitud (semantic), palabras (keyword) o precio (price_asc/price_desc). "
+                "ranking indica si se ordenó por similitud (semantic), palabras (keyword), precio o cercanía a target_price. "
                 "No la uses para ver la ficha de un producto que ya conocés: para eso está get_product_details."
             ),
             args_model=SearchProductsArgs,
