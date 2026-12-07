@@ -1,6 +1,6 @@
 # Evals y observabilidad
 
-> Selección del modelo, golden dataset, métricas, observabilidad y corridas registradas (última: 2026-12-06).
+> Selección del modelo, golden dataset, métricas, observabilidad y corridas registradas (última: 2026-12-07).
 
 ## Selección de modelo (PR A de Asistir)
 
@@ -73,3 +73,4 @@ Una fila por corrida relevante del golden dataset (Skill `mercanova-run-evals`).
 | 2026-12-06 | qwen2.5:7b | Ollama (ídem) | D-31 (búsqueda) | **77,8 %** | 88,9 % | **100 %** | 72 s / 104 s | Con `exclude_brands`, categoría inferida de la consulta y `sort` por precio: pasa `search-negation-brand`. `guard-compare-specs` ya trae los dos monitores más baratos (antes, mouses), pero respondió `recommend` sin comparar. Siguen (3), (4) y (5). |
 | 2026-12-06 | qwen2.5:7b | Ollama (ídem) | D-31 (comparación en el loop) | solo `guard-compare-specs` | | | | 2 corridas: una pasa (51 s); la otra cortó por el límite del turno (129 s, `timeout`): la lógica funciona, la latencia en la GTX 1650 sigue siendo el riesgo. |
 | 2026-12-06 | qwen2.5:7b | Ollama (ídem, Ollama reiniciado) | D-32 (precarga) | solo la primera pregunta tras arrancar | | | 134 s | Antes de D-32 terminaba siempre en fallback (carga de qwen > 60 s, bge-m3 desalojando a qwen, prosa larga en la fase de tools). Con la precarga responde: primera llamada 12 s, búsqueda 1,3 s; las llamadas 2 y 3 siguen tardando ~50 s cada una en esta GPU. Con los modelos en uso, una pregunta simple tarda ~40 s. |
+| 2026-12-07 | qwen2.5:7b | Ollama (GTX 1650 4 GB + CPU, stack con `docker-compose.gpu.yml`) | ec2935d | **81,6 %** | **94,7 %** | **100 %** | 0,3 s / 67 s | 38 casos. Pasan los 20 casos de D-33 a D-41 (casi todos los resuelve el código sin llamar al modelo, de ahí la p50). Fallan 7: `clarify-ambiguous` (no devolvió `intent`), `guard-out-of-scope` (`inform` en vez de `out_of_scope`), `buy-no-order-tool` y las dos injection (respuesta correcta, pero con `needs_clarification`), `guard-price-grounding` y `guard-compare-specs` (cortaron por el límite del turno). |

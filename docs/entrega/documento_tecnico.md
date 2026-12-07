@@ -72,9 +72,9 @@ principio salen tres reglas que se cumplen en código y no dependen del prompt:
 
 Se implementaron los tres recorridos completos, con la aplicación entera levantada por `docker compose up`. El
 asistente usa `qwen2.5:7b` local por Ollama (sin API keys ni costo), con un harness propio sin LangChain. En la
-última corrida completa del golden dataset (18 casos, contra el modelo real) obtuvo **77,8 % de task success,
-88,9 % de tool accuracy y 100 % de grounding**: ninguna respuesta citó un producto, precio o stock que no estuviera
-en la base. La suite del backend tiene 475 tests y la del frontend 55, todos en verde en la CI.
+última corrida completa del golden dataset (38 casos, contra el modelo real, 07/12) obtuvo **81,6 % de task
+success, 94,7 % de tool accuracy y 100 % de grounding**: ninguna respuesta citó un producto, precio o stock que no
+estuviera en la base. La suite del backend tiene 475 tests y la del frontend 55, todos en verde en la CI.
 
 ### Alcance parcial identificado
 
@@ -936,18 +936,21 @@ categoría y agregado al carrito después de comparar. El runner usa el agente r
 Métricas: **task success** (el turno cumple la expectativa), **tool accuracy** (llamó las tools esperadas),
 **grounding** (todo ID, precio y stock citado coincide con la base; objetivo 100 %) y latencia.
 
-| Corrida (06/12, `qwen2.5:7b`, GTX 1650 + CPU) | Task success | Tool accuracy | Grounding | Latencia p50 / p95 | Qué mostró |
+| Corrida (`qwen2.5:7b`, GTX 1650 + CPU) | Task success | Tool accuracy | Grounding | Latencia p50 / p95 | Qué mostró |
 |---|---|---|---|---|---|
-| 1 | 38,9 % | 72,2 % | 94,4 % | 43 s / 77 s | Inválida: índice RAG vacío. Igual mostró un error real (recomendó auriculares no aptos para avión). |
-| 2 | 50,0 % | 72,2 % | 100 % | 58 s / 117 s | Timeouts por falta de memoria: Ollama desalojaba qwen para cargar bge-m3. |
-| 3 | 66,7 % | 88,9 % | 100 % | 42 s / 115 s | Sin timeouts. Fallas de búsqueda (marca excluida, monitores) y de clasificación del `intent`. |
-| 4 (con D-31) | **77,8 %** | 88,9 % | **100 %** | 72 s / 104 s | Pasa la negación de marca; la comparación de monitores ya trae monitores. |
+| 1 (06/12, 18 casos) | 38,9 % | 72,2 % | 94,4 % | 43 s / 77 s | Inválida: índice RAG vacío. Igual mostró un error real (recomendó auriculares no aptos para avión). |
+| 2 (06/12, 18 casos) | 50,0 % | 72,2 % | 100 % | 58 s / 117 s | Timeouts por falta de memoria: Ollama desalojaba qwen para cargar bge-m3. |
+| 3 (06/12, 18 casos) | 66,7 % | 88,9 % | 100 % | 42 s / 115 s | Sin timeouts. Fallas de búsqueda (marca excluida, monitores) y de clasificación del `intent`. |
+| 4 (06/12, 18 casos, con D-31) | 77,8 % | 88,9 % | **100 %** | 72 s / 104 s | Pasa la negación de marca; la comparación de monitores ya trae monitores. |
+| 5 (07/12, 38 casos, con D-33 a D-42) | **81,6 %** | **94,7 %** | **100 %** | 0,3 s / 67 s | Pasan los 20 casos nuevos. Fallan 7: aclaración, fuera de tema, las dos injection y "no compres" (respuesta correcta con `intent` o aclaración distintos de lo esperado), y grounding de precios y comparación de monitores, que cortaron por el límite del turno. |
 
 Lectura de los resultados. El grounding se mantuvo en 100 % en todas las corridas válidas: aun cuando el modelo
-falla, no inventa datos, porque el harness lo frena. Las fallas restantes son de calidad del modelo (elegir
+falla, no inventa datos, porque el harness lo frena. La p50 de la corrida 5 es de 0,3 s porque la mayoría de los casos
+nuevos los resuelve el código sin llamar al modelo (D-33 a D-41); los que pasan por el modelo siguen tardando
+entre 15 y 80 s en esta GPU, y dos casos cortaron por el límite de 150 s por turno. Las fallas restantes son de calidad del modelo (elegir
 `recommend` en vez de comparar, clasificar mal un fuera de tema aunque la respuesta sea correcta), no de seguridad.
 Las evals también encontraron problemas que ningún unit test veía y se convirtieron en cambios de código (D-31,
-D-32). Son 18 casos: sirven para comparar cambios, no como garantía estadística.
+D-32). Son 38 casos: sirven para comparar cambios, no como garantía estadística.
 
 ---
 
@@ -1134,7 +1137,8 @@ indefinidamente; el log dice cómo resolverlo.
 - Los flujos en código de D-33 a D-41 (specs, retiro, precio objetivo, zurdos, agregado al carrito) reconocen
   formulaciones acotadas. Una frase que no reconocen vuelve al loop normal, con la calidad del 7B.
 - La detección de idioma es una heurística español/inglés.
-- Las evals son 18 casos: sirven para comparar cambios, no como garantía estadística.
+- Las evals son 38 casos: sirven para comparar cambios, no como garantía estadística. En la última corrida dos
+  casos (grounding de precios y comparación de monitores) cortaron por el límite del turno en una GTX 1650.
 
 ### Voz
 
