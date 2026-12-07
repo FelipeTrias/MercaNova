@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.assistant import prompts
-from app.assistant.agent import AgentConfig, AgentEvent, ShoppingAgent
+from app.assistant.agent import TOOL_PHASE_MAX_OUTPUT_TOKENS, AgentConfig, AgentEvent, ShoppingAgent
 from app.assistant.llm_client import LLMError, LLMResponse
 from app.assistant.tools import build_registry
 from app.assistant.tools.base import ToolContext, ToolSpec
@@ -131,6 +131,26 @@ def test_una_tool_y_respuesta_estructurada(db_session: Session) -> None:
     assert result.recommended_product_ids == ["MN-HEA-0003"]
     assert result.tools_used == ["search_products"]
     assert result.llm_calls == 2 and result.input_tokens == 20
+
+
+# En la fase de tools el modelo solo tiene que pedir una tool o decir LISTO; qwen a veces escribía ahí la respuesta
+# entera (~300 tokens a 6 tokens/s en la GTX 1650) y la llamada cortaba a los 60 s. La respuesta final no se acota más (D-32).
+def test_la_fase_de_tools_tiene_un_tope_de_tokens_menor_que_la_respuesta_final(db_session: Session) -> None:
+    agent, llm = _agent([FakeLLM.tool_call("search_products", {"query": "comfortable headphones"}), FakeLLM.final("LISTO"), FakeLLM.final(RECOMMEND)])
+
+    agent.run_turn(db_session, SESSION, NEED)
+
+    assert [call["max_output_tokens"] for call in llm.calls] == [TOOL_PHASE_MAX_OUTPUT_TOKENS, TOOL_PHASE_MAX_OUTPUT_TOKENS, None]
+
+
+def test_prosa_cortada_en_la_fase_de_tools_sigue_a_la_respuesta_final(db_session: Session) -> None:
+    truncated = "Te recomiendo los Aether Calm ANC porque son cómodos, tienen cancelación de ruido y"  # cortada por el tope
+    agent, _llm = _agent([FakeLLM.tool_call("search_products", {"query": "comfortable headphones"}), FakeLLM.final(truncated), FakeLLM.final(RECOMMEND)])
+
+    result = agent.run_turn(db_session, SESSION, NEED)
+
+    assert result.stop_reason == "final" and not result.fallback
+    assert result.recommended_product_ids == ["MN-HEA-0003"]
 
 
 def test_el_resultado_de_la_tool_llega_compactado_segun_sus_campos(db_session: Session) -> None:

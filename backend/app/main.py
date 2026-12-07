@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api import catalog, chat, commerce, health, voice
 from app.api.errors import register_error_handlers
+from app.assistant.warm_up import warm_up_assistant
 from app.config import APP_NAME, APP_VERSION, get_settings
 from app.db.session import get_engine, init_db
 from app.observability.logging import configure_logging
@@ -42,6 +43,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     start_background_indexing(engine)  # índice RAG si está vacío, sin demorar el arranque (D-26)
     if get_settings().whisper_preload:  # el modelo de voz se baja/carga en segundo plano (D-30)
         threading.Thread(target=_warm_up_voice, name="voice-warm-up", daemon=True).start()
+    if get_settings().llm_preload:  # modelo de chat, su prompt y embeddings, antes de la primera pregunta (D-32)
+        threading.Thread(target=warm_up_assistant, args=(get_settings(),), name="assistant-warm-up", daemon=True).start()
     yield
 
 

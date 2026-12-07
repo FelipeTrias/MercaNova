@@ -44,6 +44,7 @@ class OpenAIClient:
         tools: list[dict[str, Any]] | None = None,
         response_schema: dict[str, Any] | None = None,
         timeout_seconds: float | None = None,
+        max_output_tokens: int | None = None,
     ) -> LLMResponse:
         """Llama a chat.completions; lanza LLMError (retryable o no) ante cualquier falla."""
         if not messages:
@@ -52,7 +53,7 @@ class OpenAIClient:
             "model": self.model,
             "messages": [_to_openai_message(message) for message in messages],
             "temperature": OPENAI_TEMPERATURE,
-            "max_completion_tokens": self.max_output_tokens,
+            "max_completion_tokens": max_output_tokens or self.max_output_tokens,
             "timeout": timeout_seconds or self.timeout_seconds,
         }
         if tools:

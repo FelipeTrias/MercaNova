@@ -60,6 +60,9 @@ TOOL_RETRY_DELAY_SECONDS = 0.2
 # Correcciones de la respuesta final (formato, IDs, idioma). D-23.
 MAX_REPAIRS = 1
 MIN_CALL_SECONDS = 2.0
+# Tope de salida en la fase de tools: alcanza para pedir tools (~40 tokens), decir LISTO o responder el JSON directo
+# (~100). qwen a veces escribía ahí la respuesta entera y la llamada cortaba a los 60 s; la final usa el tope general (D-32).
+TOOL_PHASE_MAX_OUTPUT_TOKENS = 128
 COMPARE_REQUEST = re.compile(r"\bcompar", re.IGNORECASE)  # "compará", "comparar", "compare"
 RECOMMEND_WORDS = re.compile(r"recomiend|recomendás|suger|te conviene|ideal para|recommend|suggest", re.IGNORECASE)
 
@@ -257,7 +260,7 @@ class ShoppingAgent:
         ctx = ToolContext(db=db, session_id=session_id, run_id=state.run_id, role="customer")
         while True:
             emit("thinking", THINKING_LABEL)
-            response = self._call_llm(messages, state, tools=tools)
+            response = self._call_llm(messages, state, tools=tools, max_output_tokens=TOOL_PHASE_MAX_OUTPUT_TOKENS)
             if not response.tool_calls:
                 return response.content
             messages.append(LLMMessage(role="assistant", content=response.content, tool_calls=response.tool_calls))
@@ -431,7 +434,15 @@ class ShoppingAgent:
     # ---------- LLM y stop conditions ----------
 
     # Llama al LLM respetando las stop conditions de pasos, tiempo y tokens.
-    def _call_llm(self, messages: list[LLMMessage], state: _TurnState, *, tools: list[dict[str, Any]] | None = None, response_schema: dict[str, Any] | None = None) -> LLMResponse:
+    def _call_llm(
+        self,
+        messages: list[LLMMessage],
+        state: _TurnState,
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        response_schema: dict[str, Any] | None = None,
+        max_output_tokens: int | None = None,
+    ) -> LLMResponse:
         """Lanza _StopTurn si se alcanzó un límite o si el LLM falló después de los reintentos."""
         if state.llm_calls >= self.config.max_steps:
             raise _StopTurn("max_steps", f"{state.llm_calls} llamadas al LLM")
@@ -442,7 +453,13 @@ class ShoppingAgent:
             raise _StopTurn("timeout", f"quedaban {remaining:.1f} s")
         state.llm_calls += 1
         try:
-            response = self.llm.chat(messages, tools=tools, response_schema=response_schema, timeout_seconds=min(self.config.llm_timeout_seconds, remaining))
+            response = self.llm.chat(
+                messages,
+                tools=tools,
+                response_schema=response_schema,
+                timeout_seconds=min(self.config.llm_timeout_seconds, remaining),
+                max_output_tokens=max_output_tokens,
+            )
         except LLMError as error:
             reason: StopReason = "timeout" if self._clock() >= state.deadline - MIN_CALL_SECONDS else "llm_error"
             log_event(logger, "llm_call", level=logging.ERROR, run_id=state.run_id, step=state.llm_calls, ok=False, error=str(error), retryable=error.retryable)

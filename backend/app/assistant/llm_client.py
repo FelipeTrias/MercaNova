@@ -94,11 +94,13 @@ class LLMClient(Protocol):
         tools: list[dict[str, Any]] | None = None,
         response_schema: dict[str, Any] | None = None,
         timeout_seconds: float | None = None,
+        max_output_tokens: int | None = None,
     ) -> LLMResponse:
         """Manda la conversación al modelo.
 
         - `tools`: schemas en formato function-calling (los genera ToolRegistry.schemas_for).
         - `response_schema`: JSON schema para pedir structured output (se usa en la llamada final, sin tools).
+        - `max_output_tokens`: tope de tokens de salida de esta llamada; None usa el del cliente.
         - Lanza LLMError ante cualquier falla del proveedor; nunca otra excepción.
         """
         ...
@@ -148,13 +150,16 @@ class RetryingLLMClient:
         tools: list[dict[str, Any]] | None = None,
         response_schema: dict[str, Any] | None = None,
         timeout_seconds: float | None = None,
+        max_output_tokens: int | None = None,
     ) -> LLMResponse:
         """Devuelve la respuesta del modelo o el último LLMError si se agotaron los intentos o el presupuesto."""
         deadline = self._clock() + timeout_seconds if timeout_seconds is not None else None
         for attempt in range(1, self.max_attempts + 1):
             remaining = deadline - self._clock() if deadline is not None else None
             try:
-                return self.inner.chat(messages, tools=tools, response_schema=response_schema, timeout_seconds=remaining)
+                return self.inner.chat(
+                    messages, tools=tools, response_schema=response_schema, timeout_seconds=remaining, max_output_tokens=max_output_tokens
+                )
             except LLMError as error:
                 if not error.retryable or attempt == self.max_attempts:
                     raise
@@ -185,6 +190,7 @@ def create_llm_client(settings: "Settings") -> LLMClient:
             base_url=settings.ollama_base_url,
             timeout_seconds=settings.llm_timeout_seconds,
             max_output_tokens=settings.llm_max_output_tokens,
+            keep_alive=settings.llm_keep_alive,  # sin esto Ollama descarga el modelo a los 5 min sin uso (D-32)
         )
     else:
         from app.assistant.llm_openai import OpenAIClient

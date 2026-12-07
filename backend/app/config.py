@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     llm_timeout_seconds: int = Field(default=60, ge=5, le=600)
     llm_max_attempts: int = Field(default=3, ge=1, le=5)
     llm_max_output_tokens: int = Field(default=400, ge=64, le=4000)
+    # Precarga del modelo al arrancar y cuánto tiempo queda cargado sin uso (formato de Ollama: "30m", "24h", "-1").
+    llm_preload: bool = True
+    llm_keep_alive: str = "24h"
+    # bge-m3 en CPU por defecto: en una GPU chica compite con el modelo de chat y lo desaloja (D-32).
+    embedding_use_gpu: bool = False
 
     # Voz (D-30)
     whisper_model: str = "small"
