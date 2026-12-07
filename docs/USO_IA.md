@@ -46,3 +46,19 @@ La letra pide citar las herramientas de IA utilizadas y el contexto de uso. Este
 - **Fix del chat:** se usó Codex para reproducir por API el stock falso de Maldonado y hacer visible el modo de ranking al modelo. Se mantuvo el stock por depósito en la ficha y se agregaron regresiones sin cambiar las reglas de compra ni el ranking.
 
 - **Prueba manual y ajuste:** se reprodujeron las dos consultas reportadas por Tiago. El stock local y las advertencias explícitas para vuelos se responden sin generar texto con el modelo en consultas inequívocas.
+
+- **Seguimiento de Nimbus Quiet 453:** Codex contrastó los turnos reportados con los logs y la API. Se confirmó que el modelo pidió la ficha del Cedar, que multipoint quedaba fuera de las cinco especificaciones visibles y que Ollama agotó el tiempo en ambos turnos de retiro antes de consultar inventario. Se agregaron regresiones y se implementaron las consultas directas descritas en D-33.
+
+- **Recomendaciones para avión y retiro por marca:** Codex contrastó la conversación con SQLite y los logs del agente. El filtro para avión se movió a la búsqueda antes del ranking y se agregó una consulta de depósitos que resuelve una marca inequívoca entre las opciones mostradas (D-34).
+
+- **Refinamiento por precio:** Codex usó la conversación reportada para reproducir la confusión entre tope, objetivo y comparación. Se agregó el orden por cercanía al precio y una regresión que conserva el uso de música (D-35).
+
+- **Orden por tope:** a partir de la pauta del usuario, Codex hizo que el valor máximo también sirva de referencia de orden cuando es el único precio pedido. Agregó regresiones que distinguen un tope exclusivo, un objetivo explícito y el pedido de opciones baratas (D-36).
+
+- **Productos de otra categoría:** se investigó la búsqueda «SSD for gaming» y se observó que el ranking por precio se aplicaba a todo el catálogo. Se agregaron pruebas de SSD y cables ausentes y un filtro para búsquedas sin categoría (D-37).
+
+- **Auditoría de RF-02 a RF-08, RF-17 y RF-18:** se corrió el golden completo con Ollama y el índice existente. Ante un intento de escritura durante prompt injection, se añadió un bloqueo de tools de escritura y una regresión que comprueba que el carrito no cambia (D-38). La evaluación registra también los intentos bloqueados.
+
+- **Laptop gamer:** los logs mostraron una búsqueda con un tope de US$500 y una respuesta posterior sin búsqueda. Se agregaron controles y una regresión de los dos turnos (D-40).
+
+- **Corrección sobre el contexto:** el usuario aportó la conversación completa, que incluía US$400 para una laptop. Se corrigió la interpretación anterior, que no había considerado ese presupuesto, y se ajustó la búsqueda para conservarlo en el seguimiento y permitir consultar el mínimo sin ese tope.
