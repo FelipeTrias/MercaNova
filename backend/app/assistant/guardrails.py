@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.assistant.schemas import AssistantReply
 from app.schemas.chat import MAX_CHAT_MESSAGE_CHARS
 from app.db.models import Product, Warehouse
+from app.services.catalog import split_list
 from app.services.stock_rules import from_cents, to_cents
 
 INJECTION_PATTERN = re.compile(
@@ -67,6 +68,8 @@ class OutputCheck:
     wrong_stock: list[str] = field(default_factory=list)  # cantidades de unidades que no devolvió ninguna tool
     unverified_local_stock: bool = False
     over_budget_ids: list[str] = field(default_factory=list)
+    wrong_category_ids: list[str] = field(default_factory=list)
+    unverified_use_ids: list[str] = field(default_factory=list)
 
     @property
     def problem(self) -> str | None:
@@ -78,6 +81,10 @@ class OutputCheck:
             parts.append(f"{', '.join(self.inactive_ids)} no está a la venta: no lo recomiendes")
         if self.over_budget_ids:
             parts.append(f"{', '.join(self.over_budget_ids)} no tiene un precio verificado dentro del presupuesto: no lo recomiendes")
+        if self.wrong_category_ids:
+            parts.append(f"{', '.join(self.wrong_category_ids)} no pertenece a la categoría solicitada: no lo recomiendes")
+        if self.unverified_use_ids:
+            parts.append(f"la ficha de {', '.join(self.unverified_use_ids)} no respalda el uso pedido: no lo recomiendes")
         if self.wrong_prices:
             parts.append(f"los montos {', '.join(self.wrong_prices)} no coinciden con ningún precio de las tools: usá el precio exacto que devolvió la tool o no lo menciones")
         if self.wrong_stock:
@@ -164,6 +171,7 @@ def _claims_local_stock(db: Session, message: str) -> bool:
 def check_output(
     db: Session, reply: AssistantReply, allowed_numbers: set[float],
     amounts: set[float] | None = None, *, user_text: str = "", price_ceiling: float | None = None,
+    categories: tuple[str, ...] = (), recommended_use: str | None = None,
 ) -> OutputCheck:
     """Verifica IDs contra la base, precios contra montos del turno y stock contra los números de las tools.
 
@@ -174,6 +182,7 @@ def check_output(
     products = {p.product_id: p for p in db.scalars(select(Product).where(Product.product_id.in_(cited)))} if cited else {}
     missing = [pid for pid in cited if pid not in products]
     inactive = [pid for pid in reply.recommended_product_ids if pid in products and not products[pid].active]
+    recommended = [products[pid] for pid in reply.recommended_product_ids if pid in products]
     budget_cents = to_cents(price_ceiling) if price_ceiling is not None else None
     over_budget = [
         pid for pid in reply.recommended_product_ids
@@ -197,6 +206,15 @@ def check_output(
         missing_ids=missing,
         inactive_ids=inactive,
         over_budget_ids=over_budget,
+        wrong_category_ids=[
+            product.product_id for product in recommended if categories and product.category not in categories
+        ],
+        unverified_use_ids=[
+            product.product_id for product in recommended if recommended_use is not None and (
+                recommended_use not in {use.casefold() for use in split_list(product.recommended_for)}
+                or recommended_use in {use.casefold() for use in split_list(product.not_recommended_for)}
+            )
+        ],
         wrong_prices=list(dict.fromkeys(wrong)),
         wrong_stock=list(dict.fromkeys(wrong_stock)),
         unverified_local_stock=implicit_local_stock or _claims_local_stock(db, reply.message),

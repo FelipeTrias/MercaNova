@@ -13,7 +13,8 @@ from app.schemas.catalog import WarehouseOut
 from app.services import catalog
 from app.services.stock_rules import from_cents, to_cents
 
-STOCK_QUESTION = re.compile(r"^(?:hay|queda[n]?|tienen|tenes) (?:stock|disponibilidad|unidades?)\b")
+STOCK_QUESTION = re.compile(r"\b(?:hay|quedan?|tienen?|tenes) (?:stock|disponibilidad|unidades?)\b")
+LOCATION_REFERENCE = re.compile(r"\ben\s+(?!stock\b)\S")
 PICKUP_QUESTION = re.compile(
     r"^(?:(?:puedo|podemos|podria|se puede) (?:pasar a )?retirar(?:lo|la|los|las|se)?"
     r"|(?:hay|hacen|ofrecen|tienen|tenes) retiro)\b"
@@ -45,10 +46,12 @@ PRICE_REFINEMENT = re.compile(
     r"(?:alrededor de|cerca de|aproximadamente) (?:los )?(?P<target>\d+(?:[.,]\d{1,2})?)(?: (?:usd|dolares))?"
 )
 EXPLICIT_PRICE_CAP = re.compile(
-    r"(?<!no )\b(?P<limit>menos de|hasta|tope de|no super(?:e|en|ar)|no mas de|no quiero gastar mas de|tengo|presupuesto de) (?:los )?"
-    r"(?:(?P<prefix>us\$|usd)\s*)?(?P<amount>\d+(?:[.,]\d{1,2})?)(?![.,]?\d)"
-    r"(?:\s*(?P<suffix>usd|dolares)\b)?"
+    r"(?<!no )\b(?P<limit>menos de|por debajo de|hasta|tope de|no super(?:e|en|ar)|no mas de|no quiero gastar mas de|tengo|presupuesto de) (?:los )?"
+    r"(?:(?P<prefix>us\$|u\$s|usd|\$)\s*)?"
+    r"(?P<amount>\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?![.,]?\d)"
+    r"(?:\s*(?P<suffix>usd|us\$|u\$s|dolares|dollars)(?!\w))?"
 )
+NON_PRICE_UNIT = re.compile(r"\s*(?:gb|tb|hz|khz|mhz|ghz|ms|w|wh|kg|g|mm|cm|pulgadas?|inches|horas?|unidades?|años?|meses|dias?|nucleos?|de ram)(?!\w)|\s*[%\"″]", re.IGNORECASE)
 LOWEST_PRICE = re.compile(r"\b(?:mas barat[oa]s?|menor precio|lo mas economico)\b")
 PRICE_TARGET = re.compile(
     r"\b(?:alrededor de|cerca de|aproximadamente) (?:los )?(?:(?P<prefix>us\$|usd)\s*)?"
@@ -107,14 +110,18 @@ def _price_ceiling(match: re.Match[str]) -> float | None:
     price = parse_amount(match["amount"])
     if price is None or not 0 <= price <= catalog.MAX_PRICE_FILTER:
         return None
-    cents = to_cents(price) - (1 if match["limit"] == "menos de" else 0)
+    cents = to_cents(price) - (1 if match["limit"] in {"menos de", "por debajo de"} else 0)
     return from_cents(max(0, cents))
 
 
 # Lee un tope inequívoco para proteger la búsqueda y la respuesta del modelo.
 def requested_price_ceiling(message: str) -> float | None:
     """Devuelve el máximo en USD cuando aparece un solo límite explícito."""
-    matches = [match for match in EXPLICIT_PRICE_CAP.finditer(_question_text(message)) if match["prefix"] or match["suffix"]]
+    text = _question_text(message)
+    matches = [
+        match for match in EXPLICIT_PRICE_CAP.finditer(text)
+        if match["prefix"] or match["suffix"] or (match["limit"] != "tengo" and not NON_PRICE_UNIT.match(text, match.end()))
+    ]
     return _price_ceiling(matches[0]) if len(matches) == 1 else None
 
 
@@ -230,25 +237,30 @@ def resolve_catalog_question(
     """Identifica la consulta, devuelve una pregunta aclaratoria o delega al agente."""
     text = _question_text(message)
     wants_stock = bool(STOCK_QUESTION.match(text))
+    stock_with_location = bool(LOCATION_REFERENCE.search(text) and STOCK_QUESTION.search(text))
     pickup = PICKUP_QUESTION.match(text)
     pickup_where = PICKUP_WHERE.fullmatch(text)
     wants_air_advice = bool(ADVICE_QUESTION.match(text) and AIR_TRAVEL.search(text))
     specs = ()
     if not (wants_stock or pickup or pickup_where or wants_air_advice) and SPEC_VERB.search(text) and not SPEC_SEARCH.search(text):
         specs = tuple((key, label) for pattern, key, label in SPEC_ATTRIBUTES if pattern.search(text))
-    if not (wants_stock or pickup or pickup_where or wants_air_advice or specs) or OTHER_REQUEST.search(text) or "?" in text:
+    if not (wants_stock or stock_with_location or pickup or pickup_where or wants_air_advice or specs) or OTHER_REQUEST.search(text) or "?" in text:
         return None
     warehouse = None
     location_names: set[str] = set()
-    if wants_stock or pickup or pickup_where:
+    if wants_stock or stock_with_location or pickup or pickup_where:
         locations = []
         for candidate in catalog.list_warehouses(db):
             names = {normalize_text(value) for value in (candidate.name, candidate.city, candidate.department)}
             if any(_contains(text, name) for name in names):
                 locations.append((candidate, names))
         if len(locations) == 1:
+            if stock_with_location and not (wants_stock or pickup or pickup_where):
+                return None
             warehouse, location_names = locations[0]
         elif locations or not pickup_where:
+            if stock_with_location:
+                return "¿En qué depósito querés consultar el stock? Indicá uno de los depósitos del catálogo."
             return "¿En qué depósito querés consultar el retiro?" if pickup or pickup_where else None
     products = list(db.scalars(select(Product)))
     matches = _named_products(products, text)

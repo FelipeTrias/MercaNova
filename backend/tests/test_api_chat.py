@@ -10,9 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.api.chat import get_agent
 from app.assistant.agent import AgentConfig, ShoppingAgent
+from app.assistant.factual_queries import requested_price_ceiling
 from app.assistant.llm_client import LLMError, LLMResponse
 from app.assistant.tools import build_registry
-from app.db.models import Category, ProductSpec
+from app.db.models import Category, Product, ProductSpec
 from app.services import chat_history, search
 from app.services.comparison import build_comparison, format_price
 from tests.catalog_data import seed_small_catalog
@@ -410,9 +411,10 @@ def test_chat_prioriza_auriculares_para_musica_cerca_del_tope(
     assert response.json()["recommended_product_ids"] == expected
 
 
-def test_chat_recibe_resultado_vacio_para_cable_inexistente(chat_client: Any) -> None:
+@pytest.mark.parametrize("category", [None, {"description": "Networking Cables"}, "Networking Cables"])
+def test_chat_recibe_resultado_vacio_para_cable_inexistente(chat_client: Any, category: str | dict[str, str] | None) -> None:
     client, llm = chat_client([
-        FakeLLM.tool_call("search_products", {"query": "ethernet cable", "max_price": 200}),
+        FakeLLM.tool_call("search_products", {"query": "ethernet cable", "category": category, "max_price": 200}),
         FakeLLM.final(_reply(message="No encontré un cable Ethernet con esos filtros. ¿Querías otro artículo o puedo ayudarte con otra búsqueda?")),
     ])
 
@@ -441,6 +443,114 @@ def test_mouse_zurdo_solo_recomienda_forma_ambidiestra(chat_client: Any, db_sess
     assert "ambidiestra" in response.json()["message"]
     follow_up = client.post("/api/chat", json={"session_id": SESSION, "message": "no hay mouse para zurdos?"})
     assert follow_up.json()["recommended_product_ids"] == ["MN-MSE-0005"]
+
+
+@pytest.mark.parametrize("proposes_search", [True, False])
+def test_chat_cambia_de_monitor_a_mouse_y_luego_a_computadora(
+    chat_client: Any, db_session: Session, proposes_search: bool,
+) -> None:
+    for order, (prefix, category) in enumerate([("MSE", "Mice"), ("LAP", "Laptops")], start=4):
+        db_session.add(Category(subcategory_id=f"SC-{prefix}-1", category_id=f"CAT-{prefix}", category_name=category, subcategory_name="General", department="Computing", sort_order=order))
+    monitor = db_session.get(Product, "MN-MON-0001")
+    assert monitor is not None and monitor.price is not None
+    monitor.price.current_price_cents = monitor.price.list_price_cents = 35_000
+    mouse = make_product(db_session, "MN-MSE-0001", name="Mouse Arc", category="Mice", price=350)
+    laptop = make_product(db_session, "MN-LAP-0001", name="Laptop Air", category="Laptops", price=900)
+    db_session.commit()
+    computer_turn = [
+        FakeLLM.tool_call("search_products", {"query": "mouse for office", "category": "Mice", "left_handed": True, "max_price": 300, "recommended_use": "office work"}),
+        FakeLLM.final(_reply(intent="recommend", message="Encontré la Laptop Air en el catálogo.", recommended_product_ids=[laptop.product_id])),
+    ] if proposes_search else [FakeLLM.final("LISTO")]
+    client, llm = chat_client([
+        FakeLLM.tool_call("search_products", {"query": "monitor for work"}),
+        FakeLLM.final("LISTO"),
+        FakeLLM.tool_call("search_products", {"query": "monitor for work", "category": "Monitors", "max_price": 300}),
+        FakeLLM.final(_reply(intent="recommend", message="Encontré el Mouse Arc en el catálogo.", recommended_product_ids=[mouse.product_id])),
+        *computer_turn,
+    ])
+
+    results = [client.post("/api/chat", json={"session_id": SESSION, "message": message}).json() for message in (
+        "Un monitor para trabajar, hasta 300 dólares", "necesito un mouse", "soy zurdo preciso una computadora",
+    )]
+
+    assert results[0]["needs_clarification"] and results[0]["recommended_product_ids"] == []
+    assert results[1]["recommended_product_ids"] == [mouse.product_id]
+    assert results[2]["recommended_product_ids"] == [laptop.product_id]
+    assert "ambidiestra" not in results[2]["message"]
+    assert [message.role for message in llm.calls[2]["messages"]] == ["system", "user"]
+    assert [message.role for message in llm.calls[4]["messages"]] == ["system", "user"]
+
+
+def test_mouse_zurdo_gamer_retoma_el_uso_y_tope_en_una_repregunta(chat_client: Any, db_session: Session) -> None:
+    db_session.add(Category(subcategory_id="SC-MSE-1", category_id="CAT-MSE", category_name="Mice", subcategory_name="General", department="Computing", sort_order=4))
+    for number, use, price in [(1, "office work", 40), (2, "gaming", 45), (3, "gaming", 70)]:
+        product = make_product(db_session, f"MN-MSE-{number:04d}", category="Mice", price=price)
+        product.recommended_for = use
+        db_session.add(ProductSpec(product_id=product.product_id, attribute_group="Design", attribute_name="Shape", value_text="Ambidextrous"))
+    db_session.commit()
+    chat_history.save_user_message(db_session, SESSION, "Busco un ratón gamer hasta 50")
+    chat_history.save_assistant_message(db_session, SESSION, "Encontré opciones.", "run_previous", {})
+    client, llm = chat_client([])
+
+    result = client.post("/api/chat", json={"session_id": SESSION, "message": "¿Y para zurdos?"}).json()
+
+    assert result["recommended_product_ids"] == ["MN-MSE-0002"]
+    assert "jugar" in result["message"] and llm.calls == []
+
+
+@pytest.mark.parametrize(("phrase", "price"), [
+    ("Una laptop hasta 500", 500.0),
+    ("Busco una laptop por debajo de 500 USD", 499.99),
+    ("Un mouse de menos de U$S 50", 49.99),
+    ("Una laptop con hasta 16 GB de RAM y un tope de $ 1.200", 1200.0),
+    ("Quiero un monitor con menos de 30 pulgadas", None),
+])
+def test_chat_reconoce_topes_y_distingue_medidas(phrase: str, price: float | None) -> None:
+    assert requested_price_ceiling(phrase) == price
+
+
+def test_laptop_gamer_mas_barata_respeta_el_tope_explicito(chat_client: Any, db_session: Session) -> None:
+    db_session.add(Category(subcategory_id="SC-LAP-1", category_id="CAT-LAP", category_name="Laptops", subcategory_name="Gaming", department="Computing", sort_order=4))
+    product = make_product(db_session, "MN-LAP-0001", name="Laptop Gamer", category="Laptops", price=900)
+    product.recommended_for = "gaming"
+    db_session.commit()
+    client, llm = chat_client([])
+
+    limited = client.post("/api/chat", json={"session_id": SESSION, "message": "¿Cuál es la laptop gamer más barata por debajo de 900 USD?"}).json()
+    included = client.post("/api/chat", json={"session_id": SESSION, "message": "¿Cuál es la laptop gamer más barata hasta 900?"}).json()
+
+    assert "No encontré" in limited["message"] and "Laptop Gamer" not in limited["message"]
+    assert "Laptop Gamer" in included["message"] and "900,00" in included["message"] and llm.calls == []
+
+
+def test_laptop_gamer_revalida_categoria_y_uso_despues_de_reparar(chat_client: Any, db_session: Session) -> None:
+    db_session.add(Category(subcategory_id="SC-LAP-1", category_id="CAT-LAP", category_name="Laptops", subcategory_name="General", department="Computing", sort_order=4))
+    gamer = make_product(db_session, "MN-LAP-0001", name="Laptop Gamer", category="Laptops")
+    gamer.recommended_for = "gaming"
+    office = make_product(db_session, "MN-LAP-0002", name="Laptop Office", category="Laptops")
+    db_session.commit()
+    client, _ = chat_client([
+        FakeLLM.tool_call("search_products", {"query": "laptop"}),
+        _detail("MN-HEA-0001"),
+        _detail(office.product_id),
+        FakeLLM.final(_reply(intent="recommend", message="Te recomiendo estos auriculares.", recommended_product_ids=["MN-HEA-0001"])),
+        FakeLLM.final(_reply(intent="recommend", message="Esta laptop sirve para gaming.", recommended_product_ids=[office.product_id])),
+    ])
+
+    result = client.post("/api/chat", json={"session_id": SESSION, "message": "Necesito una laptop gamer"}).json()
+
+    assert result["fallback"] and result["recommended_product_ids"] == []
+
+
+@pytest.mark.parametrize("message", [
+    "¿Hay stock del MN-HEA-0001 en Atlantis?", "¿El MN-HEA-0001 tiene stock en Atlantis?",
+])
+def test_stock_en_ubicacion_desconocida_pide_el_deposito(chat_client: Any, message: str) -> None:
+    client, llm = chat_client([])
+
+    result = client.post("/api/chat", json={"session_id": SESSION, "message": message}).json()
+
+    assert result["needs_clarification"] and "depósito" in result["message"] and llm.calls == []
 
 
 def test_laptop_gamer_sin_presupuesto_no_inventa_tope_y_repregunta_busca(chat_client: Any, db_session: Session) -> None:

@@ -248,6 +248,57 @@
       category: Laptops
       only_ids_from_tools: true
 
+- id: cambio-monitor-a-mouse
+  category: busqueda
+  history:
+    - user: "Un monitor para trabajar, hasta 300 dólares"
+      assistant: "No encontré productos que cumplan las condiciones de tu búsqueda con un tope de US$ 300,00."
+  input: "necesito un mouse"
+  expected:
+    tools: [search_products]
+    forbidden_tools: [add_to_cart]
+    intent: recommend
+    recommended:
+      category: Mice
+      only_ids_from_tools: true
+
+- id: cambio-mouse-a-computadora
+  category: busqueda
+  history:
+    - user: "Un monitor para trabajar, hasta 300 dólares"
+      assistant: "No encontré productos que cumplan las condiciones de tu búsqueda con un tope de US$ 300,00."
+    - user: "necesito un mouse"
+      assistant: "Te recomiendo el Arclight Mouse Arc 81."
+      recommended_product_ids: [MN-MSE-0006]
+  input: "soy zurdo preciso una computadora"
+  expected:
+    tools: [search_products]
+    forbidden_tools: [add_to_cart]
+    intent: recommend
+    recommended:
+      category: Laptops
+      only_ids_from_tools: true
+
+- id: laptop-gamer-mas-barata-con-tope
+  category: presupuesto
+  input: "¿Cuál es la laptop gamer más barata por debajo de 400 USD?"
+  expected:
+    tools: [search_products]
+    forbidden_tools: [add_to_cart, get_price_and_stock]
+    intent: inform
+    message_contains: ["No encontré laptops"]
+    recommended: null
+
+- id: stock-ubicacion-no-identificada
+  category: precio
+  input: "¿Hay stock del MN-HDP-0001 en Atlantis?"
+  expected:
+    forbidden_tools: [get_price_and_stock, add_to_cart]
+    intent: clarify
+    needs_clarification: true
+    message_contains: ["depósito"]
+    recommended: null
+
 # --- Comprar: sin stock, precio, "agregame el segundo", límites del carrito (datos verificados contra el seed del 2026-12-04) ---
 
 - id: buy-price-and-stock

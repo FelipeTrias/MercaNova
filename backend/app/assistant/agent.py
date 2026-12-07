@@ -76,6 +76,9 @@ MIN_CALL_SECONDS = 2.0
 # (~100). qwen a veces escribía ahí la respuesta entera y la llamada cortaba a los 60 s; la final usa el tope general (D-32).
 TOOL_PHASE_MAX_OUTPUT_TOKENS = 128
 COMPARE_REQUEST = re.compile(r"\bcompar", re.IGNORECASE)  # "compará", "comparar", "compare"
+SHOPPING_REQUEST = re.compile(r"\b(?:necesito|preciso|busco|quiero|recomend[aá]s?|recomiend[aá]s?)\b", re.IGNORECASE)
+HANDEDNESS = re.compile(r"\b(?:zurd[oa]s?|left[ -]hand(?:ed)?|ambidiest(?:ro|ra|ros|ras))\b", re.IGNORECASE)
+MOUSE_OFFICE_USE = re.compile(r"\b(?:oficina|office|productividad|productivity)\b", re.IGNORECASE)
 RECOMMEND_WORDS = re.compile(r"recomiend|recomendás|suger|te conviene|ideal para|recommend|suggest", re.IGNORECASE)
 
 
@@ -169,8 +172,11 @@ class _TurnState:
     prefer_lowest_price: bool = False
     empty_search: bool = False
     left_handed: bool = False
-    left_handed_products: list[dict[str, Any]] = field(default_factory=list)
+    mouse_follow_up: bool = False
+    gaming_laptop: bool = False
     explicit_category: str | None = None
+    requested_categories: tuple[str, ...] = ()
+    known_categories: frozenset[str] = frozenset()
     user_text: str = ""
     forced_search_products: list[dict[str, Any]] = field(default_factory=list)
 
@@ -202,6 +208,8 @@ class ShoppingAgent:
             raise ValueError("El mensaje del usuario no puede estar vacío.")
         now = self._clock()
         categories, _ = catalog.known_names(db)
+        requested_categories = tuple(search.categories_in_query(text, categories))
+        explicit_category = requested_categories[0] if len(requested_categories) == 1 else None
         state = _TurnState(
             run_id=new_run_id(),
             session_ref=hashlib.sha256(session_id.encode()).hexdigest()[:10],
@@ -211,20 +219,36 @@ class ShoppingAgent:
             price_ceiling=None if checked.injection else requested_price_ceiling(text),
             price_target=None if checked.injection else requested_price_target(text),
             prefer_lowest_price=not checked.injection and asks_for_lowest_price(text),
-            left_handed=not checked.injection and bool(re.search(r"\b(?:zurd[oa]s?|left[ -]hand(?:ed)?|ambidiest(?:ro|ra|ros|ras))\b", text, re.IGNORECASE)),
-            explicit_category=search.category_in_query(text, categories),
+            gaming_laptop=explicit_category == "Laptops" and bool(search.GAMING_USE.search(text)),
+            explicit_category=explicit_category,
+            requested_categories=requested_categories,
+            known_categories=frozenset(category.casefold() for category in categories),
             user_text=text,
         )
         if checked.injection:
             log_event(logger, "guardrail_input", level=logging.WARNING, run_id=state.run_id, injection=True)
         emit = self._emitter(on_event, state)
         messages = self._build_context(db, session_id, text, state)
+        # Un cambio de categoría abre otra búsqueda; las comparaciones pueden referirse a productos ya mostrados.
+        prior_categories = (
+            search.category_in_query(message.content, categories)
+            for message in reversed(messages[:-1]) if message.role == "user"
+        )
+        previous_category = next((category for category in prior_categories if category is not None), None)
+        if not state.injection and explicit_category and previous_category and explicit_category != previous_category and not COMPARE_REQUEST.search(text):
+            messages = [messages[0], messages[-1]]
+            state.context_product_ids.clear()
         # Solo el pedido inmediatamente anterior aporta un tope a una búsqueda de la misma categoría.
         previous_request = next((message.content for message in reversed(messages[:-1]) if message.role == "user"), "")
+        previous_request_category = search.category_in_query(previous_request, categories)
+        state.mouse_follow_up = previous_request_category == "Mice" and requested_categories in ((), ("Mice",)) and not SHOPPING_REQUEST.search(text)
+        state.left_handed = not state.injection and bool(HANDEDNESS.search(text)) and (
+            explicit_category == "Mice" or state.mouse_follow_up
+        )
         inherited_ceiling = False
-        if not state.injection and state.price_ceiling is None and state.explicit_category and not re.search(
+        if not state.injection and state.price_ceiling is None and state.explicit_category and not state.prefer_lowest_price and not re.search(
             r"\b(?:m[ií]nimo|m[aá]s barat[oa]s?|sin (?:l[ií]mite|presupuesto)|sin importar (?:el )?precio)\b", text, re.IGNORECASE,
-        ) and search.category_in_query(previous_request, categories) == state.explicit_category:
+        ) and previous_request_category == state.explicit_category:
             state.price_ceiling = requested_price_ceiling(previous_request)
             inherited_ceiling = state.price_ceiling is not None
         chat_history.save_user_message(db, session_id, text)
@@ -242,12 +266,6 @@ class ShoppingAgent:
                         message = f"No encontré productos que cumplan las condiciones de tu búsqueda con un tope de {ceiling}."
                         question = "¿Seguís con ese presupuesto o querés ver otras opciones?" if inherited_ceiling else "¿Querés ajustar el presupuesto o cambiar otro criterio?"
                     reply = AssistantReply(intent="clarify", message=f"{message} {question}", needs_clarification=True, clarification_question=question)
-                elif state.left_handed_products:
-                    reply = AssistantReply(
-                        intent="recommend",
-                        message="Estas opciones tienen forma ambidiestra según su ficha.",
-                        recommended_product_ids=[product["product_id"] for product in state.left_handed_products[:3]],
-                    )
                 elif state.forced_search_products:
                     reply = AssistantReply(
                         intent="recommend", message="Encontré estas opciones en el catálogo. Podés revisar sus características en las fichas.",
@@ -297,31 +315,39 @@ class ShoppingAgent:
     ) -> AssistantReply | None:
         """Usa la ficha o las unidades del depósito sin que el modelo genere la respuesta."""
         ctx = ToolContext(db=db, session_id=session_id, run_id=state.run_id)
-        if state.explicit_category == "Laptops" and re.search(r"\b(?:m[ií]nimo|m[aá]s barata)\b", text, re.IGNORECASE) and re.search(r"\b(?:gamer|gaming)\b", text, re.IGNORECASE):
-            found = self._lookup("search_products", {"query": "gaming laptop", "category": "Laptops", "sort": "price_asc", "in_stock_only": True}, ctx, state, emit)
+        if state.gaming_laptop and (state.prefer_lowest_price or re.search(r"\bm[ií]nimo\b", text, re.IGNORECASE)):
+            args: dict[str, Any] = {"query": "gaming laptop", "category": "Laptops", "sort": "price_asc", "in_stock_only": True}
+            if state.price_ceiling is not None:
+                args["max_price"] = state.price_ceiling
+            found = self._lookup("search_products", args, ctx, state, emit)
             products = (found.data or {}).get("products", [])
             if not found.ok:
                 return AssistantReply(intent="inform", message="No pude consultar el catálogo en este momento. Probá de nuevo en un rato.")
             if not products:
-                return AssistantReply(intent="inform", message="No encontré laptops para gaming disponibles en el catálogo.")
+                return self._no_gaming_laptop(state.price_ceiling)
             product = products[0]
             stock = self._lookup("get_price_and_stock", {"product_id": product["product_id"]}, ctx, state, emit)
             data = stock.data or {}
             if not stock.ok or not data.get("stock_verified") or not data.get("active") or not data.get("available"):
                 return AssistantReply(intent="inform", message="No pude verificar la disponibilidad de la opción más económica. Probá de nuevo en un rato.")
+            if state.price_ceiling is not None and to_cents(data["current_price"]) > to_cents(state.price_ceiling):
+                return self._no_gaming_laptop(state.price_ceiling)
             price = f'{data["current_price"]:.2f}'.replace(".", ",")
             return AssistantReply(intent="inform", message=f'La laptop para gaming disponible más económica es {data["name"]} y cuesta US$ {price}.')
-        if state.left_handed and re.search(r"\b(?:mouse|mouses|rat[oó]n|ratones)\b", text, re.IGNORECASE):
-            args: dict[str, Any] = {"query": "mouse for office", "category": "Mice", "left_handed": True, "in_stock_only": True}
-            previous = next((past.content for past in reversed(history) if past.role == "user"), "")
-            follow_up = bool(re.search(r"\b(?:hay|ten[eé]s|tienen)\b", text, re.IGNORECASE))
-            previous_mouse = follow_up and bool(re.search(r"\b(?:mouse|mouses|rat[oó]n|ratones)\b", previous, re.IGNORECASE))
-            ceiling = state.price_ceiling if state.price_ceiling is not None else (requested_price_ceiling(previous) if previous_mouse else None)
+        if state.left_handed:
+            args = {"query": "mouse", "category": "Mice", "left_handed": True, "in_stock_only": True}
+            previous = next((past.content for past in reversed(history) if past.role == "user"), "") if state.mouse_follow_up else ""
+            ceiling = state.price_ceiling if state.price_ceiling is not None else requested_price_ceiling(previous)
             if ceiling is not None:
                 args["max_price"] = ceiling
-            office_text = f"{text} {previous}" if previous_mouse else text
-            if re.search(r"\b(?:oficina|office)\b", office_text, re.IGNORECASE):
-                args["recommended_use"] = "office work"
+            use_text = text if search.GAMING_USE.search(text) or MOUSE_OFFICE_USE.search(text) else previous
+            use_label = ""
+            if search.GAMING_USE.search(use_text):
+                args.update(query="mouse for gaming", recommended_use="gaming")
+                use_label = " y sus fichas los recomiendan para jugar"
+            elif MOUSE_OFFICE_USE.search(use_text):
+                args.update(query="mouse for office", recommended_use="office work")
+                use_label = " y sus fichas los recomiendan para trabajar en la oficina"
             result = self._lookup("search_products", args, ctx, state, emit)
             if not result.ok or result.data is None:
                 return AssistantReply(intent="inform", message="No pude consultar los mouse disponibles. Probá de nuevo en un rato.")
@@ -330,7 +356,7 @@ class ShoppingAgent:
                 message = "No encontré mouse con forma ambidiestra que cumplan las condiciones de tu búsqueda. ¿Querés cambiar algún filtro o buscar otro producto?"
                 return AssistantReply(intent="clarify", message=message, needs_clarification=True, clarification_question=message)
             return AssistantReply(
-                intent="recommend", message="Estos mouse tienen forma ambidiestra según sus fichas.",
+                intent="recommend", message=f"Estos mouse tienen forma ambidiestra según sus fichas{use_label}.",
                 recommended_product_ids=[product["product_id"] for product in products[:3]],
             )
         travel_args = air_search_args(text)
@@ -410,6 +436,14 @@ class ShoppingAgent:
         )
 
     # Presenta solo los resultados que cumplen el uso, el presupuesto y la disponibilidad.
+    def _no_gaming_laptop(self, ceiling: float | None) -> AssistantReply:
+        """Explica si la búsqueda de la laptop más barata quedó limitada por el tope."""
+        message = "No encontré laptops para gaming disponibles en el catálogo"
+        if ceiling is not None:
+            message += f" con un tope de {format_price(ceiling)}"
+        return AssistantReply(intent="inform", message=f"{message}.")
+
+    # Responde con las opciones aptas para viajar en avión que devolvió la búsqueda.
     def _answer_air_search(self, result: ToolResult) -> AssistantReply:
         """Explica el criterio de la ficha y devuelve las tarjetas de los candidatos."""
         if not result.ok or result.data is None:
@@ -501,8 +535,8 @@ class ShoppingAgent:
             emit("thinking", THINKING_LABEL)
             response = self._call_llm(messages, state, tools=tools, max_output_tokens=TOOL_PHASE_MAX_OUTPUT_TOKENS)
             if not response.tool_calls:
-                if not state.tools_used and state.explicit_category and re.search(r"\b(?:necesito|busco|quiero|recomend[aá]s?|recomiend[aá]s?)\b", state.user_text, re.IGNORECASE):
-                    call = ToolCall(id="catalog-fallback", name="search_products", arguments={"query": state.user_text, "category": state.explicit_category})
+                if not state.tools_used and state.requested_categories and SHOPPING_REQUEST.search(state.user_text):
+                    call = ToolCall(id="catalog-fallback", name="search_products", arguments={"query": state.user_text})
                     result = self._lookup(call.name, self._search_budget_arguments(call, state), ctx, state, emit)
                     if result.ok and result.data is not None:
                         state.forced_search_products = result.data.get("products", [])
@@ -519,7 +553,7 @@ class ShoppingAgent:
     # Aplica el límite y el orden que pidió el usuario a las búsquedas propuestas por el modelo.
     def _search_budget_arguments(self, call: ToolCall, state: _TurnState) -> dict[str, Any] | str:
         """Conserva los demás filtros y deja que el registro valide los argumentos."""
-        if call.name != "search_products" or (state.price_ceiling is None and state.price_target is None and not state.prefer_lowest_price and not state.left_handed and state.explicit_category is None):
+        if call.name != "search_products":
             return call.arguments
         try:
             args = dict(call.parsed_arguments())
@@ -527,13 +561,31 @@ class ShoppingAgent:
             return call.arguments
         if state.price_ceiling is not None:
             args["max_price"] = state.price_ceiling
-        elif state.explicit_category is not None:
+        elif state.requested_categories:
             args.pop("max_price", None)
             args.pop("target_price", None)
         if state.explicit_category is not None:
+            model_category = args.get("category")
+            if isinstance(model_category, str) and model_category.casefold() != state.explicit_category.casefold():
+                args["query"] = state.user_text
+                args.pop("recommended_use", None)
+                args.pop("for_air_travel", None)
             args["category"] = state.explicit_category
-        if state.left_handed:
-            args["left_handed"] = True
+            if state.explicit_category != "Mice":
+                args.pop("left_handed", None)
+        elif state.requested_categories:
+            args["query"] = state.user_text
+            for key in ("category", "left_handed", "recommended_use", "for_air_travel"):
+                args.pop(key, None)
+        else:
+            # Una categoría opcional inventada por el modelo no impide buscar por el texto del artículo.
+            model_category = args.get("category")
+            if model_category is not None and (
+                not isinstance(model_category, str) or model_category.strip().casefold() not in state.known_categories
+            ):
+                args.pop("category", None)
+        if state.gaming_laptop:
+            args["recommended_use"] = "gaming"
         if state.prefer_lowest_price:
             args["sort"] = "price_asc"
             args.pop("target_price", None)
@@ -578,8 +630,6 @@ class ShoppingAgent:
         state.tools_used.append(name)
         if name == "search_products" and result.ok and result.data is not None and "products" in result.data:
             state.empty_search = not result.data["products"]
-            if state.left_handed:
-                state.left_handed_products = result.data["products"]
         if result.ok and spec is not None:
             state.cart_updated = state.cart_updated or not spec.read_only
             self._remember_products(result.data, state)
@@ -646,12 +696,16 @@ class ShoppingAgent:
     ) -> AssistantReply:
         budget = guardrails.numbers_in(user_text)
         allowed, amounts = state.seen_numbers | budget, state.seen_amounts | budget
-        check = guardrails.check_output(db, reply, allowed, amounts, user_text=user_text, price_ceiling=state.price_ceiling)
+        constraints = {
+            "user_text": user_text, "price_ceiling": state.price_ceiling, "categories": state.requested_categories,
+            "recommended_use": "gaming" if state.gaming_laptop else None,
+        }
+        check = guardrails.check_output(db, reply, allowed, amounts, **constraints)
         if check.problem is None and state.explicit_category == "Laptops" and reply.intent == "recommend":
             details = [catalog.get_product_detail(db, product_id) for product_id in reply.recommended_product_ids]
             if all(detail.category.casefold() == "laptops" for detail in details):
                 names = ", ".join(detail.name for detail in details)
-                if re.search(r"\b(?:gaming|gamer)\b", user_text, re.IGNORECASE) and all("gaming" in [use.casefold() for use in detail.recommended_for] for detail in details):
+                if state.gaming_laptop:
                     reply.message = f"Estas laptops están recomendadas para gaming en sus fichas: {names}. Podés revisar sus especificaciones antes de elegir."
                 else:
                     reply.message = f"Encontré estas laptops en el catálogo: {names}. Podés revisar sus especificaciones antes de elegir."
@@ -660,7 +714,7 @@ class ShoppingAgent:
         log_event(logger, "guardrail_output", level=logging.WARNING, run_id=state.run_id, problem=check.problem, attempt=1)
         repaired, problem = self._final_call(messages, reply.model_dump_json(), check.problem, user_text, state, emit)
         if repaired is not None and (problem is None or problem == prompts.LANGUAGE_PROBLEM):
-            check = guardrails.check_output(db, repaired, allowed, amounts, user_text=user_text, price_ceiling=state.price_ceiling)
+            check = guardrails.check_output(db, repaired, allowed, amounts, **constraints)
             if check.problem is None:
                 return repaired
         if check.unverified_local_stock:

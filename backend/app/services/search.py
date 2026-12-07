@@ -35,8 +35,17 @@ DEFAULT_TOP_K = 5
 MAX_TOP_K = 10
 MAX_QUERY_CHARS = 200
 WORD_PATTERN = re.compile(r"[a-z0-9]+")
+GAMING_USE = re.compile(r"\b(?:gaming|gamer|jugar|juegos)\b", re.IGNORECASE)
 # Formas en singular que no salen de sacar la "s" final del nombre de la categoría.
 IRREGULAR_SINGULARS = {"mice": "mouse"}
+CATEGORY_ALIASES = {"mice": ("ratón", "raton", "ratones"), "laptops": ("notebook",)}
+# «Computadora» es genérico: cuenta si se pide como artículo y no si solo describe para qué sirve un accesorio.
+COMPUTER_REQUEST = re.compile(
+    r"(?:^|\b(?:necesito|preciso|busco|quiero|recomend[aá]me)\s+)"
+    r"(?:(?:un|una|unos|unas)\s+)?(?:computador(?:a|as|es)?|ordenador(?:es)?)\b"
+    r"(?!\s+(?:de\s+(?:escritorio|mesa|sobremesa)|fij[oa]s?))",
+    re.IGNORECASE,
+)
 # Términos de uso no identifican por sí solos el tipo de producto.
 USAGE_WORDS = frozenset({
     "a", "an", "and", "the", "for", "with", "without", "gaming", "game", "games",
@@ -93,13 +102,14 @@ def search_products(
     if target_price is not None and not 0 <= target_price <= MAX_PRICE_FILTER:
         raise CatalogError("El precio objetivo tiene que estar dentro del rango de precios del catálogo.")
     categories = _check_known_names(db, scope)
+    mentioned_categories = categories_in_query(query, categories)
     if not scope.category:
-        scope = replace(scope, category=category_in_query(query, categories))
-    if scope.category and scope.category.casefold() == "laptops" and re.search(r"\b(?:gaming|gamer)\b", query, re.IGNORECASE):
+        scope = replace(scope, category=mentioned_categories[0] if len(mentioned_categories) == 1 else None)
+    if scope.category and scope.category.casefold() == "laptops" and GAMING_USE.search(query):
         recommended_use = "gaming"
 
     candidates = catalog.scoped_summaries(db, replace(scope, include_inactive=False))
-    if left_handed:
+    if left_handed and scope.category and scope.category.casefold() == "mice":
         compatible = set(db.scalars(
             select(ProductSpec.product_id).where(
                 ProductSpec.product_id.in_(list(candidates)),
@@ -109,11 +119,9 @@ def search_products(
         ))
         candidates = {pid: item for pid, item in candidates.items() if pid in compatible}
     # Cuando no se identifica la categoría, un presupuesto jamás debe ordenar todo el catálogo.
-    mentioned_categories = [
-        category for category in categories
-        if any(re.search(rf"\b{re.escape(term)}s?\b", query.lower()) for term in _category_terms(category))
-    ]
-    if scope.category is None and len(mentioned_categories) < 2:
+    if scope.category is None and mentioned_categories:
+        candidates = {pid: item for pid, item in candidates.items() if item.category in mentioned_categories}
+    elif scope.category is None:
         words = {word for word in WORD_PATTERN.findall(query.lower()) if word not in USAGE_WORDS and len(word) > 2}
         if words:
             candidates = {
@@ -182,16 +190,26 @@ def _check_known_names(db: Session, scope: CatalogScope) -> list[str]:
 # Detecta si la consulta nombra exactamente una categoría del catálogo ("monitors", "a mouse").
 def category_in_query(query: str, categories: list[str]) -> str | None:
     """Devuelve la categoría nombrada en la consulta, o None si no nombra ninguna o nombra más de una."""
-    text = query.lower()
-    found = [category for category in categories if any(re.search(rf"\b{re.escape(term)}s?\b", text) for term in _category_terms(category))]
+    found = categories_in_query(query, categories)
     return found[0] if len(found) == 1 else None
+
+
+# Identifica menciones al catálogo en el texto de la búsqueda.
+def categories_in_query(query: str, categories: list[str]) -> list[str]:
+    """Devuelve las categorías nombradas y reconoce los nombres habituales en español."""
+    text = query.lower()
+    return [
+        category for category in categories
+        if any(re.search(rf"\b{re.escape(term)}s?\b", text) for term in _category_terms(category))
+        or (category.casefold() == "laptops" and COMPUTER_REQUEST.search(text))
+    ]
 
 
 # Formas en que una consulta en inglés puede nombrar la categoría: plural, singular e irregulares.
 def _category_terms(category: str) -> set[str]:
     """Devuelve {"monitors", "monitor"} para "Monitors" o {"mice", "mouse"} para "Mice"."""
     plural = category.lower()
-    return {plural, plural.removesuffix("s"), IRREGULAR_SINGULARS.get(plural, plural)}
+    return {plural, plural.removesuffix("s"), IRREGULAR_SINGULARS.get(plural, plural), *CATEGORY_ALIASES.get(plural, ())}
 
 
 # Orden por precio actual (de SQLite), con el ID para desempatar.

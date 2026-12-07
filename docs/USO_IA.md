@@ -62,3 +62,5 @@ La letra pide citar las herramientas de IA utilizadas y el contexto de uso. Este
 - **Laptop gamer:** los logs mostraron una búsqueda con un tope de US$500 y una respuesta posterior sin búsqueda. Se agregaron controles y una regresión de los dos turnos (D-40).
 
 - **Corrección sobre el contexto:** el usuario aportó la conversación completa, que incluía US$400 para una laptop. Se corrigió la interpretación anterior, que no había considerado ese presupuesto, y se ajustó la búsqueda para conservarlo en el seguimiento y permitir consultar el mínimo sin ese tope.
+
+- **Revisión del PR #17:** el usuario aportó la secuencia monitor → mouse → computadora y los comentarios de Copilot. Se agregaron regresiones para los cambios de categoría, el uso y presupuesto de los productos, y las consultas de stock en ubicaciones desconocidas. En Ollama se detectó además una categoría de cables inválida generada por el modelo y se conservó la búsqueda por texto al descartar ese argumento opcional.
