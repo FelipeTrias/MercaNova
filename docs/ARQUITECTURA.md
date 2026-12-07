@@ -148,16 +148,16 @@ multilingüe y tolera consultas en español, pero el orden por palabras (fallbac
 
 | Componente | Responsabilidad | Estado |
 |---|---|---|
-| `frontend` | UI: catálogo, chat con micrófono, carrito, checkout, órdenes. Proxy de `/api`. | Base común: `Layout`, rutas, `types.ts`, `session.ts`; pantallas (planificado) |
-| `backend/app/api` | Routers HTTP: validan entrada y delegan en services. Formato común de errores. | Base común: `/api/health`, `errors.py`; catálogo (`/api/products`, `/api/categories`, `/api/brands`, `/api/warehouses`, Descubrir); resto (planificado) |
+| `frontend` | UI: catálogo, chat con micrófono, carrito, checkout, órdenes. Proxy de `/api`. | Implementado (los tres recorridos) |
+| `backend/app/api` | Routers HTTP: validan entrada y delegan en services. Formato común de errores. | Implementado: health, catálogo, carrito, checkout, órdenes, chat (`/api/chat` y `/api/chat/stream`) y voz |
 | `backend/app/schemas` | Contrato de la API (ver `docs/API.md`). | Base común |
-| `backend/app/services` | Lógica de negocio: catálogo, búsqueda, carrito, checkout, órdenes, inventario. | `stock_rules.py`, `catalog.py` y `search.py` (Descubrir); resto (planificado) |
+| `backend/app/services` | Lógica de negocio: catálogo, búsqueda, carrito, checkout, órdenes, inventario. | Implementado: `catalog.py`, `search.py`, `cart.py`, `checkout.py`, `orders.py`, `inventory.py`, `comparison.py`, voz |
 | `backend/app/db` | Modelos SQLAlchemy (uno por recorrido) y sesión con foreign keys activas. | Base común |
 | `backend/app/seed` | Valida el Excel y lo carga a SQLite al arrancar si la base está vacía (idempotente). | Base común |
 | `backend/app/rag` | document_builder, embeddings, vector_store, ingest (desde SQLite, D-17). Ver [RAG del catálogo](#rag-del-catálogo-descubrir). | Implementado (Descubrir) |
-| `backend/app/assistant` | Contratos `LLMClient`, tools y `AssistantReply`; clientes Ollama/OpenAI; loop del agente, prompts, contexto mínimo, idioma. | Implementado (PR A y B); guardrails de entrada/salida en el PR C |
+| `backend/app/assistant` | Contratos `LLMClient`, tools y `AssistantReply`; clientes Ollama/OpenAI; loop del agente, prompts, contexto mínimo, idioma. | Implementado, con guardrails de entrada y salida (D-29) y precarga (D-32, D-41) |
 | `backend/app/observability` | Logs JSON con `run_id` por turno, saneados (sin datos personales ni secretos). | Implementado (PR B) |
-| `ollama` / `ollama-init` | Servidor de modelos locales y descarga inicial de modelos. | Fase 0 |
+| `ollama` / `ollama-init` | Servidor de modelos locales y descarga inicial de modelos. | Implementado; el backend espera la descarga (D-41) |
 
 ## Secuencias
 

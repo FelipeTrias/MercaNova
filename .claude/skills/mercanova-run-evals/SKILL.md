@@ -5,8 +5,8 @@ description: Cómo correr el golden dataset del asistente de MercaNova (backend/
 
 # Evals del asistente
 
-> **Estado:** comandos planificados en la Fase 0. Se verifican contra el script real en la Fase 4; si algo
-> cambia, se actualiza esta Skill en el mismo PR.
+> **Estado:** verificada contra el runner real (`backend/tests/evals/run.py`), usado en las corridas del 2026-12-06
+> registradas en `docs/EVALS_Y_OBSERVABILIDAD.md`. Si el runner cambia, se actualiza esta Skill en el mismo PR.
 
 Los unit tests (con `FakeLLM`) prueban el harness y corren en la CI. Las evals prueban el **comportamiento real
 del modelo** con casos fijos y una expectativa explícita por caso. **No corren en la CI** (D-14): son lentas, no
