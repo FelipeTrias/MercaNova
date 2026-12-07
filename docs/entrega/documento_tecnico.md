@@ -73,8 +73,7 @@ Se implementaron los tres recorridos completos, con la aplicación entera levant
 asistente usa `qwen2.5:7b` local por Ollama (sin API keys ni costo), con un harness propio sin LangChain. En la
 última corrida completa del golden dataset (18 casos, contra el modelo real) obtuvo **77,8 % de task success,
 88,9 % de tool accuracy y 100 % de grounding**: ninguna respuesta citó un producto, precio o stock que no estuviera
-en la base. La suite del backend tiene 387 tests en `main` (396 con el PR #18) y la del frontend 55, todos en
-verde en la CI.
+en la base. La suite del backend tiene 475 tests y la del frontend 55, todos en verde en la CI.
 
 ### Alcance parcial identificado
 
@@ -131,7 +130,7 @@ La matriz completa (requerimiento → dónde se implementa → qué test lo cubr
 
 RNF-01, RNF-02 y RNF-07 figuran como "Parcial" en `docs/REQUERIMIENTOS.md` porque dependían de la prueba desde un
 clone limpio. Esa prueba se hizo dos veces el 07/12; el problema que mostró (el asistente no quedaba listo tras una
-descarga larga de modelos) se resolvió en D-41 (PR #18, abierto al cierre de este documento; sección 12).
+descarga larga de modelos) se resolvió en D-41 (PR #18; sección 12).
 
 ---
 
@@ -597,8 +596,7 @@ Trade-offs (`docs/DECISIONES.md`, lista resumida en el Anexo A). Acá van las de
   no hay red. Un plazo es adivinar: se probó 60 min y la segunda descarga tardó 92. La carga en frío de bge-m3 en CPU
   tardó 375 s; si el cliente corta antes, Ollama cancela la carga y el reintento empieza de cero.
 - **Trade-offs:** hasta que todo termina, el chat responde con el fallback "no disponible" (catálogo, carrito y
-  checkout funcionan). Si nadie baja los modelos, los hilos consultan Ollama para siempre (son livianos). D-41 está en
-  el PR #18, abierto al cierre de este documento.
+  checkout funcionan). Si nadie baja los modelos, los hilos consultan Ollama para siempre (son livianos).
 
 ### D-14 · CI con unit tests; las evals contra el LLM quedan manuales
 
@@ -612,6 +610,28 @@ Trade-offs (`docs/DECISIONES.md`, lista resumida en el Anexo A). Acá van las de
 - **Trade-offs:** una regresión de comportamiento del modelo no la detecta la CI; depende de correr las evals a mano.
 
 ---
+
+### D-33 a D-40 · Ajustes del asistente después de probarlo con preguntas reales
+
+En la última semana, probando el chat con preguntas de compra reales, aparecieron fallas que el golden dataset no
+cubría: specs consultadas sobre el producto equivocado, recomendaciones que no respetaban el uso pedido y
+presupuestos que el usuario no había dado. La regla fue la misma que en el resto del harness: **resolverlo en código y no en el prompt**.
+
+- **D-33:** las consultas directas de specs de un modelo concreto (multipoint, cancelación activa de ruido) se responden
+  con datos de SQLite de ese producto; antes el asistente llegó a consultar otro.
+- **D-34:** para uso en avión, la búsqueda exige el uso recomendado de viajes y descarta los productos con advertencias
+  para viajar; preguntar dónde retirar lista los depósitos.
+- **D-35 y D-36:** un precio aproximado ("alrededor de US$150, con tope de US$200") ordena una búsqueda nueva que
+  conserva el uso y el tope; con solo un máximo, ese valor se usa como precio objetivo para ordenar.
+- **D-37:** sin categoría explícita, la búsqueda exige que los términos de la consulta aparezcan en el producto (buscar
+  un SSD ya no devuelve cámaras).
+- **D-38:** en un turno con prompt injection detectada, el código bloquea las tools que no son de solo lectura
+  (`add_to_cart`).
+- **D-39:** para "mouse para zurdos" solo se muestran productos cuya forma está respaldada por la ficha, no por lo que
+  infiera el modelo.
+- **D-40:** una búsqueda nueva por categoría no inventa un presupuesto que el usuario no dio.
+Trade-off común: más reglas deterministas en el loop, que hay que mantener, a cambio de que el 7B no pueda inventar
+justo en los datos que más importan para comprar. Cada una tiene sus tests.
 
 ## 7. Modelo de datos
 
@@ -792,7 +812,7 @@ compra" abre un modal con el resumen validado por el backend y el aviso de que e
 
 ### Errores visibles
 
-[[CAPTURA: error | Error mostrado al usuario (producto sin stock o permiso de micrófono denegado)]]
+[[CAPTURA: error | Error mostrado al usuario: el navegador no deja grabar audio y el chat por texto sigue disponible]]
 
 ---
 
@@ -873,14 +893,13 @@ matriz el test que lo cubre (sección 2 y `docs/CASOS_LIMITE.md`).
 
 | Área | Tests del backend |
 |---|---|
-| Asistente: loop, guardrails, contrato del LLM, clientes Ollama/OpenAI, retry, registro de tools, contexto, historial, observabilidad, comparación, chat | 192 |
-| Catálogo, RAG y búsqueda | 83 |
-| Carrito, checkout, órdenes e inventario | 57 |
+| Asistente: loop, guardrails, contrato del LLM, clientes Ollama/OpenAI, retry, registro de tools, contexto, historial, observabilidad, comparación, chat, precarga y espera de modelos | 249 |
+| Catálogo, RAG y búsqueda | 98 |
+| Carrito, checkout, órdenes e inventario | 73 |
 | Datos, seed, schemas, errores y salud | 41 |
 | Voz | 14 |
-| **Total en `main`** | **387** |
+| **Total** | **475** |
 
-El PR #18 (D-41) suma tests de la espera de modelos, de la precarga y de la indexación: con él la suite llega a 396.
 El frontend tiene 55 tests en 10 archivos (catálogo, ficha, carrito, checkout con el modal, órdenes, chat, micrófono,
 reglas del carrito, cliente HTTP y la app sin backend).
 
@@ -1151,8 +1170,7 @@ completada y la orden registrada con su efecto en el stock.
 
 ## Anexo A. Registro completo de decisiones
 
-Detalle de cada una en `docs/DECISIONES.md`. D-33 a D-40 están en el PR #17 y D-41 en el PR #18, abiertos al cierre
-de este documento.
+Detalle de cada una en `docs/DECISIONES.md`.
 
 | ID | Decisión | En una línea |
 |---|---|---|
