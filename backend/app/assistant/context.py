@@ -19,18 +19,8 @@ MAX_RESULT_CHARS = 3000
 
 
 # Compacta el resultado de una tool antes de pasárselo al modelo.
-def compact_tool_result(
-    data: dict[str, Any], model_fields: frozenset[str] | None, *, keep_specs: bool = False,
-) -> dict[str, Any]:
+def compact_tool_result(data: dict[str, Any], model_fields: frozenset[str] | None) -> dict[str, Any]:
     """Filtra por los campos declarados por la tool y aplica la red de seguridad (listas, textos, tope total)."""
-    specs = data.get("specs")
-    if keep_specs and isinstance(specs, list) and len(specs) > MAX_LIST_ITEMS:
-        detail = _project(data, model_fields, MAX_LIST_ITEMS)
-        if "specs" in detail:
-            detail["specs"] = [_project(spec, model_fields, MAX_LIST_ITEMS) for spec in specs]
-            detail.pop("specs_total", None)
-            if len(json.dumps(detail, ensure_ascii=False)) <= MAX_RESULT_CHARS:
-                return detail
     for max_items in (MAX_LIST_ITEMS, 3, 1):
         compacted = _project(data, model_fields, max_items)
         if len(json.dumps(compacted, ensure_ascii=False)) <= MAX_RESULT_CHARS:
