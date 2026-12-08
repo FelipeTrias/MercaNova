@@ -46,6 +46,7 @@ body { font-family: Arial, sans-serif; font-size: 11pt; line-height: 1.4; color:
 .cover-req { font-size: 20pt; margin: 30px 0 0; line-height: 1.25; }
 .cover-sub { font-size: 18pt; margin: 28px 0 36px; line-height: 1.25; }
 .cover-names { font-size: 18pt; line-height: 1.5; margin: 0 0 40px; }
+.cover-tutor { font-size: 14pt; font-weight: normal; margin: -24px 0 36px; }
 .cover-meta { font-size: 12pt; font-weight: normal; line-height: 1.5; margin: 0; }
 h1 { font-size: 20pt; color: #000; margin-top: 24px; }
 h2 { font-size: 16pt; color: #000; margin-top: 22px; break-after: avoid; }
@@ -55,7 +56,6 @@ table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 9pt; 
 th { background: #e6e6e6; color: #000; text-align: left; padding: 5px 6px; }
 td { border-bottom: 1px solid #d5dae3; padding: 4px 6px; vertical-align: top; }
 tr { break-inside: avoid; }
-td:first-child { white-space: nowrap; }
 code { font-family: Consolas, monospace; font-size: 9pt; background: #f1f3f7; padding: 0 3px; border-radius: 3px; }
 pre { background: #f1f3f7; padding: 8px 10px; border-radius: 4px; font-size: 8.5pt; white-space: pre-wrap;
       break-inside: avoid; }
@@ -86,6 +86,8 @@ renderer.code = (code, lang) => {
   return `<div class="mermaid${wide ? " wide" : ""}">${code}</div>`;
 };
 document.getElementById("doc").innerHTML = marked.parse(markdown, { renderer, gfm: true });
+// IDs cortos ("RF-01", "D-12") en una sola línea; una celda larga sí puede partirse, si no la tabla se pasa de la hoja.
+document.querySelectorAll("td:first-child").forEach(td => { if (td.textContent.trim().length <= 8) td.style.whiteSpace = "nowrap"; });
 mermaid.initialize({ startOnLoad: false, theme: "neutral", securityLevel: "strict", flowchart: { useMaxWidth: true } });
 mermaid.run({ querySelector: ".mermaid" });
 </script></body></html>

@@ -124,6 +124,6 @@ precio y stock siempre desde la base y la compra siempre confirmada por la perso
 ## 15. Repositorios y video
 
 - Repositorio: <https://github.com/FelipeTrias/MercaNova> ([ ] confirmar que los docentes tienen acceso).
-- [ ] Link al video (~5 min). Tiene que mostrar: inicio, consulta escrita, consulta por voz, búsqueda o
+- [x] Video: <https://youtu.be/TbYqufSZkJU>. Tiene que mostrar: inicio, consulta escrita, consulta por voz, búsqueda o
   recomendación, comparación o consulta específica, un caso especial o error, agregar al carrito, checkout y
   confirmación, compra completada, y la orden registrada con su efecto en el stock.

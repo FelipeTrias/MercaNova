@@ -5,6 +5,7 @@
 <p class="cover-req">Entregado como requisito para la obtención del título de Licenciado en Sistemas</p>
 <p class="cover-sub">Obligatorio 2 — MercaNova: AI Shopping Assistant<br>Documento técnico</p>
 <p class="cover-names">Felipe Trias - 273743<br>Gonzalo Siuciak - 267126<br>Tiago Abenante - 298728</p>
+<p class="cover-tutor">Tutor: Carlos Nieves</p>
 <p class="cover-meta">Grupo N8A/N8B · 08/12/2026<br>Repositorio: https://github.com/FelipeTrias/MercaNova</p>
 </section>
 
@@ -1183,7 +1184,7 @@ Un único repositorio con backend, frontend, datos, documentación y Skills:
 
 ## 15. Video
 
-[[PENDIENTE: link al video de demostración (~5 min)]]
+Video de demostración: <https://youtu.be/TbYqufSZkJU>
 
 El video muestra: la pantalla de inicio, una consulta escrita, una consulta por voz, una recomendación con búsqueda,
 una comparación, un caso especial o de error, agregar al carrito, el checkout con la confirmación, la compra
