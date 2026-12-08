@@ -1,4 +1,4 @@
-"""Espera a que Ollama tenga descargados los modelos configurados (D-41).
+"""Espera a que Ollama tenga descargados los modelos configurados (D-42).
 
 En un clone limpio `ollama-init` tarda ~26 min en bajar qwen2.5:7b y bge-m3, pero el backend arranca apenas Ollama
 responde. La precarga (D-32) y la indexación del RAG (D-26) se rendían antes de que terminara la descarga: la primera

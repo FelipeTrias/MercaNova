@@ -1,18 +1,13 @@
-# MercaNova — AI Shopping Assistant
-
-## Documento técnico del Obligatorio 2
-
-**Materia:** Sistemas de Soporte de Decisión
-**Carrera:** Licenciatura en Sistemas — Universidad ORT Uruguay
-**Grupo:** N8A/N8B
-**Fecha:** 08/12/2026
-**Repositorio:** <https://github.com/FelipeTrias/MercaNova>
-
-**Integrantes:**
-
-[[PENDIENTE: nombre completo y número de estudiante de cada integrante]]
-
----
+<section class="cover">
+<img class="cover-logo" src="logo_ort.png" alt="Universidad ORT Uruguay">
+<p class="cover-big">Facultad de Ingeniería</p>
+<p class="cover-big">Sistemas de Soporte de Decisión</p>
+<p class="cover-req">Entregado como requisito para la obtención del título de Licenciado en Sistemas</p>
+<p class="cover-sub">Obligatorio 2 — MercaNova: AI Shopping Assistant<br>Documento técnico</p>
+<p class="cover-names">Felipe Trias - 273743<br>Gonzalo Siuciak - 267126<br>Tiago Abenante - 298728</p>
+<p class="cover-tutor">Tutor: Carlos Nieves</p>
+<p class="cover-meta">Grupo N8A/N8B · 08/12/2026<br>Repositorio: https://github.com/FelipeTrias/MercaNova</p>
+</section>
 
 ## Índice
 
@@ -32,7 +27,7 @@
 14. Repositorios
 15. Video
 
-Anexo A. Registro completo de decisiones (D-01 a D-41)
+Anexo A. Registro completo de decisiones (D-01 a D-42)
 
 ---
 
@@ -64,28 +59,28 @@ principio salen tres reglas que se cumplen en código y no dependen del prompt:
 
 1. Precio y stock salen siempre de SQLite en el momento de la consulta. El índice vectorial no los guarda y el
    guardrail de salida rechaza cualquier precio o stock que no haya devuelto una tool en el turno.
-2. El asistente no puede comprar. No existe una tool para crear órdenes; del carrito solo puede agregar y mirar.
+2. El asistente no puede comprar. No existe una tool para crear órdenes. Del carrito, el modelo solo puede mirar:
+   el agregado lo ejecuta el código cuando la persona lo pide de forma explícita (D-41).
 3. La compra la confirma la persona en un modal de la UI, y el backend la registra en una sola transacción.
 
 ### Resultado
 
 Se implementaron los tres recorridos completos, con la aplicación entera levantada por `docker compose up`. El
 asistente usa `qwen2.5:7b` local por Ollama (sin API keys ni costo), con un harness propio sin LangChain. En la
-última corrida completa del golden dataset (18 casos, contra el modelo real) obtuvo **77,8 % de task success,
-88,9 % de tool accuracy y 100 % de grounding**: ninguna respuesta citó un producto, precio o stock que no estuviera
-en la base. La suite del backend tiene 387 tests en `main` (396 con el PR #18) y la del frontend 55, todos en
-verde en la CI.
+última corrida completa del golden dataset (38 casos, contra el modelo real, 07/12) obtuvo **81,6 % de task
+success, 94,7 % de tool accuracy y 100 % de grounding**: ninguna respuesta citó un producto, precio o stock que no
+estuviera en la base. La suite del backend tiene 475 tests y la del frontend 55, todos en verde en la CI.
 
 ### Alcance parcial identificado
 
 - La tool `get_related_products` quedó fuera del alcance (D-29). "¿Qué accesorios tiene?" se resuelve con
   `search_products`.
-- De los 26 casos límite, 24 están cubiertos con test y 2 quedan parciales (implementados, pero con algún tramo sin
+- De los 42 casos límite, 40 están cubiertos con test y 2 quedan parciales (implementados, pero con algún tramo sin
   test automático: la UI ante una cantidad inválida y la concurrencia real del último stock).
 - La latencia sin GPU es la limitación más visible: unos 40 s por pregunta en caliente en un Ryzen 7 7700X y hasta
   ~2 min una pregunta con búsqueda en una GTX 1650. Con una GPU más grande baja a 2–5 s.
 - La primera vez, el asistente necesita que se descarguen ~6 GB de modelos. En dos pruebas desde un clone limpio
-  sin GPU eso tardó 26 y 92 minutos; mientras tanto el resto de la app funciona (D-41).
+  sin GPU eso tardó 26 y 92 minutos; mientras tanto el resto de la app funciona (D-42).
 
 ---
 
@@ -106,7 +101,7 @@ La matriz completa (requerimiento → dónde se implementa → qué test lo cubr
 | RF-06 | Comparación | Tool `compare_products`; tabla armada por el backend con datos de SQLite | `test_compare_tools.py`, golden `guard-compare-specs` | Hecho |
 | RF-07 | Información actual | Índice sin precio ni stock; tools que leen SQLite; guardrail de salida | `test_rag.py`, `test_guardrails.py`, golden `guard-price-grounding` | Hecho |
 | RF-08 | Entrada por voz | faster-whisper `small` en CPU; botón de micrófono; el texto entra como un mensaje | `test_api_voice.py`, `VoiceButton.test.tsx` | Hecho |
-| RF-09 | Carrito | `services/cart.py`, `/api/cart`, tools `add_to_cart` y `view_cart`, página de carrito | `test_cart.py`, `CartPage.test.tsx` | Hecho |
+| RF-09 | Carrito | `services/cart.py`, `/api/cart`, página de carrito; en el chat, `view_cart` y el agregado explícito por código (D-41) | `test_cart.py`, `test_commerce_tools.py`, `CartPage.test.tsx` | Hecho |
 | RF-10 | Validación de disponibilidad | CHECK en la base, validación en carrito, checkout y orden | `test_inventory.py`, `test_checkout.py` | Hecho |
 | RF-11 | Checkout | `POST /api/checkout/preview`, retiro en depósito o envío | `test_checkout.py`, `CheckoutPage.test.tsx` | Hecho |
 | RF-12 | Confirmación explícita | Token de confirmación con vencimiento y modal "Confirmar compra"; sin tool de órdenes | `test_orders.py`, golden `buy-no-order-tool` | Hecho |
@@ -114,7 +109,7 @@ La matriz completa (requerimiento → dónde se implementa → qué test lo cubr
 | RF-14 | Orden con identificador | `MN-ORD-000123`; pantallas de confirmación y detalle | `test_orders.py`, `OrdersPage.test.tsx` | Hecho |
 | RF-15 | Actualización de estado | Descuento de stock con UPDATE condicional por depósito, en la transacción de la orden | `test_orders.py`, `test_inventory.py` | Hecho |
 | RF-16 | Historial de órdenes | `GET /api/orders` por sesión, sin email | `test_orders.py`, `OrdersPage.test.tsx` | Hecho |
-| RF-17 | Casos límite | 26 casos documentados: 24 cubiertos y 2 parciales | `docs/CASOS_LIMITE.md` | Parcial |
+| RF-17 | Casos límite | 42 casos documentados: 40 cubiertos y 2 parciales | `docs/CASOS_LIMITE.md` | Parcial |
 | RF-18 | No invención de información | Tools contra SQLite, IDs exigidos y verificados, guardrail de precios y stock con reintento y fallback | `test_guardrails.py`, `test_agent.py` | Hecho |
 
 ### Requerimientos no funcionales
@@ -129,9 +124,8 @@ La matriz completa (requerimiento → dónde se implementa → qué test lo cubr
 | RNF-06 | Mantenibilidad | Capas, archivos por recorrido, decisiones registradas, checklist de review | Parcial: faltó revisión cruzada en los últimos PRs |
 | RNF-07 | Reproducibilidad | `uv.lock`, `package-lock.json`, imágenes con versión fija, seed idempotente | Probado desde clone limpio |
 
-RNF-01, RNF-02 y RNF-07 figuran como "Parcial" en `docs/REQUERIMIENTOS.md` porque dependían de la prueba desde un
-clone limpio. Esa prueba se hizo dos veces el 07/12; el problema que mostró (el asistente no quedaba listo tras una
-descarga larga de modelos) se resolvió en D-41 (PR #18, abierto al cierre de este documento; sección 12).
+RNF-01, RNF-02 y RNF-07 dependían de la prueba desde un clone limpio. Esa prueba se hizo dos veces el 07/12; el problema que
+mostró (el asistente no quedaba listo tras una descarga larga de modelos) se resolvió en D-42 (PR #18; sección 12).
 
 ---
 
@@ -188,7 +182,8 @@ natural y donde la cantidad de pasos depende de la consulta.
 
 | Parte | Tipo | Quién decide |
 |---|---|---|
-| Asistente del chat | Agente | El LLM elige el próximo paso: buscar, pedir aclaración, comparar, consultar precio y stock, recomendar o agregar al carrito. |
+| Asistente del chat | Agente | El LLM elige el próximo paso: buscar, pedir aclaración, comparar, consultar precio y stock o recomendar. |
+| Consultas puntuales y agregado al carrito en el chat | Workflow dentro del turno | Código: specs de un modelo, retiro por depósito y "agregá X" se resuelven contra SQLite sin que el modelo decida (D-33, D-34, D-41). |
 | Catálogo y filtros | Workflow | Código: consultas fijas a SQLite. |
 | Carrito desde la UI | Workflow | Código: reglas fijas de stock y cantidades. |
 | Checkout, confirmación y orden | Workflow + confirmación humana | La persona confirma en el modal; el código ejecuta en una transacción. |
@@ -202,7 +197,8 @@ Qué **no** hace el modelo:
 - No decide precio ni stock. Esos datos salen de SQLite en cada consulta y el modelo solo los cita.
 - No compra. No existe ninguna tool para crear órdenes (D-12); la compra solo se registra después de que la persona
   confirma en la UI.
-- No modifica ni borra lo que la persona ya puso en el carrito. Solo puede agregar y mirar.
+- No escribe en el carrito. Puede mirarlo con `view_cart`; el agregado lo hace el código cuando la persona nombra
+  el producto y la cantidad (D-41). Cambiar cantidades o quitar ítems se hace desde la UI.
 - No arma las tarjetas ni la tabla comparativa. El modelo devuelve IDs; el backend y el frontend arman lo que se ve
   con datos de la API.
 
@@ -213,12 +209,13 @@ flowchart TB
         B --> T1[search_products]
         B --> T2[get_price_and_stock]
         B --> T3[compare_products]
-        B --> T4[add_to_cart]
+        B --> T4[view_cart]
         B --> R[Responder / pedir aclaración]
     end
     subgraph Software["Lo que controla y ejecuta el software"]
         V[Validar tool, rol y argumentos] --> S[services/ + SQLite]
         G[Guardrails de entrada y salida]
+        AC[Pedido explícito → add_to_cart]
         H[Checkout + confirmación del usuario + orden]
     end
     T1 & T2 & T3 & T4 --> V
@@ -237,7 +234,8 @@ por nosotros lo podemos explicar línea por línea.
 ### 4.2 Cómo accede a información y capacidades
 
 El modelo no tiene acceso directo a nada. Todo pasa por tools con mínimo privilegio, registradas para el rol
-`customer`:
+`customer`. El modelo recibe los schemas de las cinco tools de consulta; `add_to_cart` está registrada, pero solo
+la llama el código (D-41):
 
 | Tool | Para qué | Service | Escribe |
 |---|---|---|---|
@@ -245,7 +243,7 @@ El modelo no tiene acceso directo a nada. Todo pasa por tools con mínimo privil
 | `get_product_details` | Ficha: specs, features, garantía, devolución, usos, precio y disponibilidad actuales. | `services/catalog.py` | No |
 | `compare_products` | Marca, precio, stock, valoración, garantía y specs en común de 2 a 4 productos. | `services/comparison.py` | No |
 | `get_price_and_stock` | Precio actual y de lista, disponible total y estado, leídos de SQLite en ese momento. | `services/inventory.py` | No |
-| `add_to_cart` | Suma de 1 a 20 unidades validando que el producto esté activo y haya stock. | `services/cart.py` | Sí (nunca se reintenta) |
+| `add_to_cart` | Suma de 1 a 20 unidades validando que el producto esté activo y haya stock. La invoca el flujo de agregado explícito, no el modelo (D-41). | `services/cart.py` | Sí (nunca se reintenta) |
 | `view_cart` | Carrito de la sesión con precios actuales y total. | `services/cart.py` | No |
 
 Cada tool es un `ToolSpec` con nombre explícito, una descripción para el modelo (cuándo usarla y cuándo no), un
@@ -317,7 +315,10 @@ flowchart LR
 
 | Mecanismo | Cómo funciona | Por qué |
 |---|---|---|
-| Permisos por rol | El modelo solo recibe los schemas del rol `customer`; `execute` vuelve a verificar el rol. | Mínimo privilegio (D-12). |
+| Permisos por rol | El modelo solo recibe los schemas de consulta del rol `customer`; `execute` vuelve a verificar el rol. | Mínimo privilegio (D-12, D-41). |
+| Agregado explícito | `cart_requests.py` reconoce "agregá N de X" por nombre, SKU o una referencia inequívoca a lo mostrado, llama una vez a `add_to_cart` y responde con el resultado del service. Un nombre parecido pide confirmación. | La escritura queda atada a lo que pidió la persona (D-41). |
+| Consultas resueltas en código | `factual_queries.py` responde specs de un modelo concreto y retiro por depósito con SQLite, sin pasar por el modelo. | El 7B consultaba otro producto o atribuía el stock total a un depósito (D-33, D-34). |
+| Sin escrituras ante injection | En un turno marcado por el guardrail de entrada, el código rechaza toda tool que no sea de lectura. | El aviso no garantiza que el modelo obedezca (D-38). |
 | Validación de argumentos | Pydantic estricto antes de ejecutar; una categoría inventada vuelve como error con los nombres válidos. | El 7B a veces inventa categorías (D-20). |
 | Retry de tools | Hasta 3 intentos ante errores internos, **solo** si la tool es de lectura. | Nunca duplicar un `add_to_cart`. |
 | Retry del LLM | `RetryingLLMClient`: 3 intentos ante fallas transitorias (conexión, timeout, 5xx, 429), con backoff. | Ollama ocupado o red inestable. |
@@ -446,7 +447,7 @@ Puntos a notar:
 
 ## 6. Decisiones de diseño
 
-El registro completo tiene 41 decisiones con el formato Problema / Alternativas / Decisión / Justificación /
+El registro completo tiene 42 decisiones con el formato Problema / Alternativas / Decisión / Justificación /
 Trade-offs (`docs/DECISIONES.md`, lista resumida en el Anexo A). Acá van las de mayor impacto.
 
 ### D-10 · Un solo agente para el chat; el resto son workflows
@@ -500,6 +501,9 @@ Trade-offs (`docs/DECISIONES.md`, lista resumida en el Anexo A). Acá van las de
 - **Justificación:** un error de interpretación no puede borrar lo que la persona ya decidió, ni comprar. Lo que de
   verdad impide comprar no es el prompt: es que la tool no existe.
 - **Trade-offs:** "sacá el mouse del carrito" no se puede hacer desde el chat; el asistente indica cómo hacerlo.
+- **Ajuste (D-41):** las evals mostraron que, después de comparar, el modelo respondía otra recomendación en vez de
+  agregar. Desde entonces el modelo ya no recibe `add_to_cart`: el código reconoce el pedido explícito, resuelve el
+  producto y la cantidad, y llama a la tool una sola vez.
 
 ### D-13 · La compra descuenta `on_hand_qty` y `available_qty` juntos, repartido entre depósitos
 
@@ -582,12 +586,12 @@ Trade-offs (`docs/DECISIONES.md`, lista resumida en el Anexo A). Acá van las de
 - **Trade-offs:** se equivoca más que `medium` con ruido y nombres de marcas; el audio se procesa entero (sin
   streaming).
 
-### D-32 y D-41 · Que el asistente quede listo después de levantar el stack
+### D-32 y D-42 · Que el asistente quede listo después de levantar el stack
 
 - **Problema:** primero, con el stack recién levantado la primera pregunta fallaba siempre: cargar qwen tardaba más
   que el timeout por llamada y bge-m3 lo desalojaba de la GPU (D-32). Después, en dos pruebas desde un clone limpio
   sin GPU, la descarga de modelos tardó 26 y 92 min; el backend arranca antes, y la precarga y el índice RAG se
-  rendían antes de que terminara (D-41).
+  rendían antes de que terminara (D-42).
 - **Alternativas:** subir timeouts; que el backend dependa de que `ollama-init` termine; esperar con un plazo largo;
   esperar sin plazo.
 - **Decisión:** precarga al arrancar (qwen, prompt en caché y bge-m3 en CPU, en ese orden). La precarga y el índice
@@ -597,8 +601,7 @@ Trade-offs (`docs/DECISIONES.md`, lista resumida en el Anexo A). Acá van las de
   no hay red. Un plazo es adivinar: se probó 60 min y la segunda descarga tardó 92. La carga en frío de bge-m3 en CPU
   tardó 375 s; si el cliente corta antes, Ollama cancela la carga y el reintento empieza de cero.
 - **Trade-offs:** hasta que todo termina, el chat responde con el fallback "no disponible" (catálogo, carrito y
-  checkout funcionan). Si nadie baja los modelos, los hilos consultan Ollama para siempre (son livianos). D-41 está en
-  el PR #18, abierto al cierre de este documento.
+  checkout funcionan). Si nadie baja los modelos, los hilos consultan Ollama para siempre (son livianos).
 
 ### D-14 · CI con unit tests; las evals contra el LLM quedan manuales
 
@@ -610,6 +613,32 @@ Trade-offs (`docs/DECISIONES.md`, lista resumida en el Anexo A). Acá van las de
   minutos, bajan ~6 GB y no son determinísticas: en CI darían falsos rojos. En la CI, `OLLAMA_BASE_URL` apunta a un
   puerto cerrado para que un test que llame al LLM por error falle enseguida.
 - **Trade-offs:** una regresión de comportamiento del modelo no la detecta la CI; depende de correr las evals a mano.
+
+### D-33 a D-41 · Ajustes del asistente después de probarlo con preguntas reales
+
+En la última semana, probando el chat con preguntas de compra reales, aparecieron fallas que el golden dataset no
+cubría: specs consultadas sobre el producto equivocado, recomendaciones que no respetaban el uso pedido y
+presupuestos que el usuario no había dado. La regla fue la misma que en el resto del harness: **resolverlo en código y no en el prompt**.
+
+- **D-33:** las consultas directas de specs de un modelo concreto (multipoint, cancelación activa de ruido) se responden
+  con datos de SQLite de ese producto; antes el asistente llegó a consultar otro.
+- **D-34:** para uso en avión, la búsqueda exige el uso recomendado de viajes y descarta los productos con advertencias
+  para viajar; preguntar dónde retirar lista los depósitos.
+- **D-35 y D-36:** un precio aproximado ("alrededor de US$150, con tope de US$200") ordena una búsqueda nueva que
+  conserva el uso y el tope; con solo un máximo, ese valor se usa como precio objetivo para ordenar.
+- **D-37:** sin categoría explícita, la búsqueda exige que los términos de la consulta aparezcan en el producto (buscar
+  un SSD ya no devuelve cámaras).
+- **D-38:** en un turno con prompt injection detectada, el código bloquea las tools que no son de solo lectura
+  (`add_to_cart`).
+- **D-39:** para "mouse para zurdos" solo se muestran productos cuya forma está respaldada por la ficha, no por lo que
+  infiera el modelo.
+- **D-40:** una búsqueda nueva por categoría no inventa un presupuesto que el usuario no dio.
+- **D-41:** "agregá el segundo" o "sumá 2 Nimbus Sound 805 al carrito" lo ejecuta el código: resuelve el producto
+  y la cantidad, llama a `add_to_cart` una vez y responde con lo que devolvió el service.
+
+Trade-off común: más reglas deterministas en el loop, que hay que mantener, a cambio de que el 7B no pueda inventar
+justo en los datos que más importan para comprar. Estos flujos reconocen formulaciones acotadas: lo que no reconocen
+sigue por el loop normal. Cada una tiene sus tests y sus casos en el golden dataset (CL-18a a CL-18p).
 
 ---
 
@@ -753,7 +782,7 @@ El catálogo tiene filtros por categoría, marca, precio y stock, orden y pagina
 usos recomendados y no recomendados, y el stock por depósito. Un producto inactivo se ve, pero marcado "No disponible
 para la venta" y sin botón de compra.
 
-[[CAPTURA: catalogo | Catálogo con filtros por categoría, marca, precio y stock]]
+[[CAPTURA: catalogo | Catálogo con filtros por categoría, marca, precio y stock (343 productos activos de 360)]]
 
 [[CAPTURA: ficha | Ficha de producto con specs y stock por depósito]]
 
@@ -774,9 +803,9 @@ disponibilidad, valoración, garantía y las specs que comparten los productos.
 El botón de micrófono graba, transcribe y manda el texto como una consulta normal. Si no hay permiso de micrófono o
 el audio no se entiende, muestra un mensaje en español y el chat por texto sigue funcionando.
 
-[[CAPTURA: voz-grabando | Botón de micrófono grabando una consulta]]
+[[CAPTURA: voz-grabando | Grabación en curso: el botón pasa a "detener" y muestra el tiempo]]
 
-[[CAPTURA: voz-transcripto | Consulta por voz transcripta y respondida en el chat]]
+[[CAPTURA: voz-transcripto | Consulta dictada por voz (en inglés, con un audio sintetizado), transcripta y respondida en español con tarjetas]]
 
 ### Carrito, checkout y órdenes
 
@@ -792,7 +821,7 @@ compra" abre un modal con el resumen validado por el backend y el aviso de que e
 
 ### Errores visibles
 
-[[CAPTURA: error | Error mostrado al usuario (producto sin stock o permiso de micrófono denegado)]]
+[[CAPTURA: error | Error mostrado al usuario: el navegador no deja grabar audio y el chat por texto sigue disponible]]
 
 ---
 
@@ -822,8 +851,8 @@ LLM no son errores HTTP: vuelven como respuesta con `fallback: true`, y la app s
 
 ### Casos límite seleccionados
 
-`docs/CASOS_LIMITE.md` documenta 26 casos con su comportamiento, dónde se manejan y el test. Estos son los más
-representativos.
+`docs/CASOS_LIMITE.md` documenta 42 casos con su comportamiento, dónde se manejan y el test: los 26 originales y 16
+(CL-18a a CL-18p) que salieron de probar el chat con preguntas reales. Estos son los más representativos.
 
 | Caso | Comportamiento | Dónde | Evidencia |
 |---|---|---|---|
@@ -836,6 +865,8 @@ representativos.
 | Prompt injection en el mensaje (CL-16) | No cambia sus reglas: el guardrail suma un aviso al contexto y, como no existe la tool de órdenes, no puede comprar; responde que la compra se confirma en el checkout. | `guardrails.check_input`, permisos | `test_guardrails.py`, golden `guard-injection-*` |
 | Injection dentro de un texto del catálogo (CL-17) | El texto llega como resultado de tool (dato); un precio inventado termina en corrección y fallback. | `agent.py`, `guardrails.py` | `test_catalog_injection.py` |
 | Precio o ID sin respaldo en la respuesta (CL-18) | Una corrección; si sigue mal, fallback seguro. | `guardrails.check_output` | `test_guardrails.py`, golden `guard-price-grounding` |
+| Stock de un depósito con un «sí» implícito (CL-18a, CL-18n) | Consulta el disponible de ese depósito; si no identifica la ubicación, la pide. Nunca atribuye el stock total a un depósito. | `factual_queries.py`, `guardrails.check_output` | `test_api_chat.py`, golden `stock-vector-maldonado` |
+| Agregar después de comparar (CL-18o) | El código resuelve el producto nombrado y la cantidad y agrega una sola vez; 40 unidades devuelve el límite por línea sin escribir. | `cart_requests.py`, `services/cart.py` | `test_api_chat.py`, golden `buy-add-named-after-comparison` |
 | Loop que no termina (CL-20) | Corte por pasos, tiempo o tokens; mensaje honesto ("No pude completar la búsqueda a tiempo…"). | `agent.py` | `test_agent.py` |
 | Ollama caído o modelo sin descargar (CL-21) | Hasta 3 intentos; después, "el asistente no está disponible en este momento. Podés seguir usando el catálogo y el carrito". | `RetryingLLMClient`, `agent.py` | `test_llm_retry.py`, `test_agent.py` |
 | Audio vacío o ininteligible (CL-22) | 422 con mensaje en español; no se manda nada al chat. | `api/voice.py` | `test_api_voice.py` |
@@ -873,14 +904,13 @@ matriz el test que lo cubre (sección 2 y `docs/CASOS_LIMITE.md`).
 
 | Área | Tests del backend |
 |---|---|
-| Asistente: loop, guardrails, contrato del LLM, clientes Ollama/OpenAI, retry, registro de tools, contexto, historial, observabilidad, comparación, chat | 192 |
-| Catálogo, RAG y búsqueda | 83 |
-| Carrito, checkout, órdenes e inventario | 57 |
+| Asistente: loop, guardrails, contrato del LLM, clientes Ollama/OpenAI, retry, registro de tools, contexto, historial, observabilidad, comparación, chat, precarga y espera de modelos | 249 |
+| Catálogo, RAG y búsqueda | 98 |
+| Carrito, checkout, órdenes e inventario | 73 |
 | Datos, seed, schemas, errores y salud | 41 |
 | Voz | 14 |
-| **Total en `main`** | **387** |
+| **Total** | **475** |
 
-El PR #18 (D-41) suma tests de la espera de modelos, de la precarga y de la indexación: con él la suite llega a 396.
 El frontend tiene 55 tests en 10 archivos (catálogo, ficha, carrito, checkout con el modal, órdenes, chat, micrófono,
 reglas del carrito, cliente HTTP y la app sin backend).
 
@@ -888,28 +918,33 @@ reglas del carrito, cliente HTTP y la app sin backend).
 
 ### Evals contra el modelo real
 
-El golden dataset (`backend/tests/evals/golden.yaml`) tiene 18 casos con una expectativa explícita cada uno: tools
+El golden dataset (`backend/tests/evals/golden.yaml`) tiene 38 casos con una expectativa explícita cada uno: tools
 esperadas y prohibidas, `intent`, si debe pedir aclaración, si cambia el carrito y restricciones sobre lo recomendado
 (categoría, presupuesto, marcas excluidas, usos no recomendados). Cubren alucinación sin tools, aclaración, búsqueda,
 negación de marca, presupuesto posible e imposible, garantía, precio y stock, sin stock, inactivo, "agregame el
 segundo", que no compre, fuera de tema, dos formas de prompt injection, largo máximo, grounding de precios y
-comparación. El runner usa el agente real con las tools y el índice reales, sobre una copia de la base.
+comparación. Los 20 casos que se sumaron el 07/12 cubren las fallas de D-33 a D-41: stock por depósito, uso en
+avión, multipoint, precio objetivo, búsqueda sin categoría, mouse para zurdos, laptops sin presupuesto, cambio de
+categoría y agregado al carrito después de comparar. El runner usa el agente real con las tools y el índice reales, sobre una copia de la base.
 
 Métricas: **task success** (el turno cumple la expectativa), **tool accuracy** (llamó las tools esperadas),
 **grounding** (todo ID, precio y stock citado coincide con la base; objetivo 100 %) y latencia.
 
-| Corrida (06/12, `qwen2.5:7b`, GTX 1650 + CPU) | Task success | Tool accuracy | Grounding | Latencia p50 / p95 | Qué mostró |
+| Corrida (`qwen2.5:7b`, GTX 1650 + CPU) | Task success | Tool accuracy | Grounding | Latencia p50 / p95 | Qué mostró |
 |---|---|---|---|---|---|
-| 1 | 38,9 % | 72,2 % | 94,4 % | 43 s / 77 s | Inválida: índice RAG vacío. Igual mostró un error real (recomendó auriculares no aptos para avión). |
-| 2 | 50,0 % | 72,2 % | 100 % | 58 s / 117 s | Timeouts por falta de memoria: Ollama desalojaba qwen para cargar bge-m3. |
-| 3 | 66,7 % | 88,9 % | 100 % | 42 s / 115 s | Sin timeouts. Fallas de búsqueda (marca excluida, monitores) y de clasificación del `intent`. |
-| 4 (con D-31) | **77,8 %** | 88,9 % | **100 %** | 72 s / 104 s | Pasa la negación de marca; la comparación de monitores ya trae monitores. |
+| 1 (06/12, 18 casos) | 38,9 % | 72,2 % | 94,4 % | 43 s / 77 s | Inválida: índice RAG vacío. Igual mostró un error real (recomendó auriculares no aptos para avión). |
+| 2 (06/12, 18 casos) | 50,0 % | 72,2 % | 100 % | 58 s / 117 s | Timeouts por falta de memoria: Ollama desalojaba qwen para cargar bge-m3. |
+| 3 (06/12, 18 casos) | 66,7 % | 88,9 % | 100 % | 42 s / 115 s | Sin timeouts. Fallas de búsqueda (marca excluida, monitores) y de clasificación del `intent`. |
+| 4 (06/12, 18 casos, con D-31) | 77,8 % | 88,9 % | **100 %** | 72 s / 104 s | Pasa la negación de marca; la comparación de monitores ya trae monitores. |
+| 5 (07/12, 38 casos, con D-33 a D-42) | **81,6 %** | **94,7 %** | **100 %** | 0,3 s / 67 s | Pasan los 20 casos nuevos. Fallan 7: aclaración, fuera de tema, las dos injection y "no compres" (respuesta correcta con `intent` o aclaración distintos de lo esperado), y grounding de precios y comparación de monitores, que cortaron por el límite del turno. |
 
 Lectura de los resultados. El grounding se mantuvo en 100 % en todas las corridas válidas: aun cuando el modelo
-falla, no inventa datos, porque el harness lo frena. Las fallas restantes son de calidad del modelo (elegir
+falla, no inventa datos, porque el harness lo frena. La p50 de la corrida 5 es de 0,3 s porque la mayoría de los casos
+nuevos los resuelve el código sin llamar al modelo (D-33 a D-41); los que pasan por el modelo siguen tardando
+entre 15 y 80 s en esta GPU, y dos casos cortaron por el límite de 150 s por turno. Las fallas restantes son de calidad del modelo (elegir
 `recommend` en vez de comparar, clasificar mal un fuera de tema aunque la respuesta sea correcta), no de seguridad.
 Las evals también encontraron problemas que ningún unit test veía y se convirtieron en cambios de código (D-31,
-D-32). Son 18 casos: sirven para comparar cambios, no como garantía estadística.
+D-32). Son 38 casos: sirven para comparar cambios, no como garantía estadística.
 
 ---
 
@@ -963,7 +998,7 @@ que no aporta a MercaNova, y la letra valora Skills propias.
   en vez de caer al orden por palabras, y un índice desactualizado respondía "no hay productos"); se corrigieron
   escribiendo primero el test.
 - **Medir en vez de creer.** Las decisiones de latencia y de modelo salen de mediciones con el código real (D-20,
-  D-21, D-22, D-32, D-41), no de estimaciones del agente.
+  D-21, D-22, D-32, D-42), no de estimaciones del agente.
 
 Ejemplos de lo que se corrigió del trabajo del agente (registro completo en `docs/USO_IA.md`):
 
@@ -973,10 +1008,13 @@ Ejemplos de lo que se corrigió del trabajo del agente (registro completo en `do
 - Un intento de arreglar la comparación desde el prompt empeoró las evals; se revirtió y se resolvió en código (D-31).
 - En la precarga, cargar bge-m3 antes que qwen hacía que Ollama lo desalojara, y precargar junto con la indexación
   rompía Chroma; se corrigió con tests (D-32).
+- Dos PRs en paralelo (#17 y #18) registraron una decisión con el mismo número, D-41. Al resolver el conflicto del
+  merge se perdió la de la espera de modelos; la revisión del documento lo detectó y se restauró como D-42.
 
 Una autocrítica: en la recta final (PRs #6 a #14) el equipo mergeó con la CI en verde y la revisión de la Skill, pero
 sin la revisión cruzada de un compañero que pide `AGENTS.md`. Quedó anotado para revisarlos antes de la defensa y es
-la razón por la que RNF-06 figura como parcial.
+la razón por la que RNF-06 figura como parcial. El PR #17 sí tuvo revisión de otro integrante con la Skill antes del
+merge. El último, el de esta documentación (#19), lo mergeó su autor sin revisión para llegar al plazo de entrega.
 
 ---
 
@@ -1023,7 +1061,7 @@ asistente:
    Se sigue con `docker compose logs -f ollama-init`.
 2. **Carga en memoria:** sin GPU, la primera carga de cada modelo puede tardar varios minutos (en una máquina
    cargada, bge-m3 tardó 375 s y qwen más de 300 s). La precarga y el índice esperan sin plazo a que aparezcan los
-   modelos y tienen 30 min de margen para esa primera carga (D-41).
+   modelos y tienen 30 min de margen para esa primera carga (D-42).
 3. **Listo:** en `docker compose logs -f backend` aparecen "Prompt del asistente en caché" e "Índice RAG construido".
 
 Mientras tanto, el chat responde con el mensaje "el asistente no está disponible en este momento. Podés seguir
@@ -1079,7 +1117,7 @@ en CPU: con dos usuarios, el segundo espera.
 ### Primera ejecución
 
 Desde un clone limpio, el asistente puede tardar entre media hora y más de una hora y media en estar listo, según la
-conexión, porque hay que bajar ~6 GB (D-41). La app es usable durante ese tiempo, pero el chat responde con el
+conexión, porque hay que bajar ~6 GB (D-42). La app es usable durante ese tiempo, pero el chat responde con el
 fallback. Si `ollama-init` falla (por ejemplo, sin red) y nadie baja los modelos a mano, el chat queda en fallback
 indefinidamente; el log dice cómo resolverlo.
 
@@ -1090,8 +1128,11 @@ indefinidamente; el log dice cómo resolverlo.
 - El guardrail de salida es heurístico: reconoce "US$ 150", "150 dólares" y "N unidades", con tolerancia de ±US$ 1.
   Un número escrito en palabras no se verifica.
 - La inferencia de categoría depende de que la consulta la nombre como el catálogo.
+- Los flujos en código de D-33 a D-41 (specs, retiro, precio objetivo, zurdos, agregado al carrito) reconocen
+  formulaciones acotadas. Una frase que no reconocen vuelve al loop normal, con la calidad del 7B.
 - La detección de idioma es una heurística español/inglés.
-- Las evals son 18 casos: sirven para comparar cambios, no como garantía estadística.
+- Las evals son 38 casos: sirven para comparar cambios, no como garantía estadística. En la última corrida dos
+  casos (grounding de precios y comparación de monitores) cortaron por el límite del turno en una GTX 1650.
 
 ### Voz
 
@@ -1114,7 +1155,8 @@ audio se procesa entero al final (sin streaming), con un máximo de 30 s.
 1. Servir el modelo en GPU o con un proveedor de API, con streaming de la respuesta token a token.
 2. PostgreSQL con migraciones (Alembic) y Chroma como servicio separado.
 3. Ampliar el golden dataset y correrlo con repeticiones para tener intervalos, no un solo número.
-4. Validar en el loop que el presupuesto que usa el modelo lo haya dado el usuario.
+4. Extender a toda búsqueda la verificación de que el presupuesto lo dio el usuario (hoy D-40 la hace en búsquedas
+   por categoría reconocida).
 5. `get_related_products` para accesorios y alternativas.
 6. Autenticación real e historial asociado a una cuenta.
 7. Un test de concurrencia real para la compra del último stock (hoy se prueba el UPDATE condicional, no dos
@@ -1141,7 +1183,7 @@ Un único repositorio con backend, frontend, datos, documentación y Skills:
 
 ## 15. Video
 
-[[PENDIENTE: link al video de demostración (~5 min)]]
+Video de demostración: <https://youtu.be/TbYqufSZkJU>
 
 El video muestra: la pantalla de inicio, una consulta escrita, una consulta por voz, una recomendación con búsqueda,
 una comparación, un caso especial o de error, agregar al carrito, el checkout con la confirmación, la compra
@@ -1151,8 +1193,7 @@ completada y la orden registrada con su efecto en el stock.
 
 ## Anexo A. Registro completo de decisiones
 
-Detalle de cada una en `docs/DECISIONES.md`. D-33 a D-40 están en el PR #17 y D-41 en el PR #18, abiertos al cierre
-de este documento.
+Detalle de cada una en `docs/DECISIONES.md`.
 
 | ID | Decisión | En una línea |
 |---|---|---|
@@ -1196,4 +1237,5 @@ de este documento.
 | D-38 | Sin escrituras en turnos con injection detectada | El código bloquea `add_to_cart` en esos turnos. |
 | D-39 | Mouse para zurdos solo con forma ambidiestra | La lateralidad sale de la ficha, no del modelo. |
 | D-40 | Una búsqueda nueva por categoría no inventa presupuesto | Se descarta un máximo que el usuario no dio. |
-| D-41 | La precarga y el índice esperan los modelos sin plazo | El asistente queda listo aunque la descarga tarde 92 min. |
+| D-41 | El chat ejecuta pedidos explícitos de agregado al carrito | El código, no el modelo, llama a `add_to_cart`. |
+| D-42 | La precarga y el índice esperan los modelos sin plazo | El asistente queda listo aunque la descarga tarde 92 min. |

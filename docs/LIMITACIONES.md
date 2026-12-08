@@ -14,7 +14,7 @@ Sin GPU, el asistente con `qwen2.5:7b` es lento. Mediciones en un AMD Ryzen 7 77
 | Lectura del contexto (prompt) | ~75 tokens/s |
 | Generación de la respuesta | ~7 tokens/s |
 | Turno típico (3 llamadas: tools, "LISTO", respuesta final) | **promedio 40 s, peor 53 s** (6 turnos) |
-| Primer turno después de levantar el stack, si la precarga no terminó (carga del modelo) | +~25 s en caliente; varios minutos con la máquina cargada (D-41) |
+| Primer turno después de levantar el stack, si la precarga no terminó (carga del modelo) | +~25 s en caliente; varios minutos con la máquina cargada (D-42) |
 | Tope del turno (`AGENT_TIMEOUT_SECONDS`) | 150 s; si se alcanza, mensaje honesto y botón de reintentar |
 | Con GPU NVIDIA (RTX 5060 Ti) | 2–5 s por turno |
 

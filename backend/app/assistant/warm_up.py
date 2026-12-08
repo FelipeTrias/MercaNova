@@ -41,7 +41,7 @@ def prime_prompt_cache(llm: LLMClient, registry: ToolRegistry) -> bool:
     return True
 
 
-# Espera a que el modelo esté descargado: en un clone limpio ollama-init tardó entre 26 y 92 min (D-41).
+# Espera a que el modelo esté descargado: en un clone limpio ollama-init tardó entre 26 y 92 min (D-42).
 def _wait_for_model(settings: Settings, model: str) -> None:
     wait_for_models(settings.ollama_base_url, [model], warn_after_seconds=settings.ollama_models_warn_seconds)
 

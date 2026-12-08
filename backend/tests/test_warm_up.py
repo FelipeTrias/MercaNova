@@ -46,7 +46,7 @@ def _record_warm_up(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return steps
 
 
-# Clone limpio: la precarga arrancaba antes de que ollama-init bajara los modelos y se rendía (D-41). Ahora espera
+# Clone limpio: la precarga arrancaba antes de que ollama-init bajara los modelos y se rendía (D-42). Ahora espera
 # cada modelo todo lo que haga falta (la segunda prueba tardó 92 min en bajarlos).
 def test_precarga_espera_cada_modelo_antes_de_cargarlo(monkeypatch: pytest.MonkeyPatch) -> None:
     steps = _record_warm_up(monkeypatch)
