@@ -124,9 +124,8 @@ La matriz completa (requerimiento → dónde se implementa → qué test lo cubr
 | RNF-06 | Mantenibilidad | Capas, archivos por recorrido, decisiones registradas, checklist de review | Parcial: faltó revisión cruzada en los últimos PRs |
 | RNF-07 | Reproducibilidad | `uv.lock`, `package-lock.json`, imágenes con versión fija, seed idempotente | Probado desde clone limpio |
 
-RNF-01, RNF-02 y RNF-07 figuran como "Parcial" en `docs/REQUERIMIENTOS.md` porque dependían de la prueba desde un
-clone limpio. Esa prueba se hizo dos veces el 07/12; el problema que mostró (el asistente no quedaba listo tras una
-descarga larga de modelos) se resolvió en D-42 (PR #18; sección 12).
+RNF-01, RNF-02 y RNF-07 dependían de la prueba desde un clone limpio. Esa prueba se hizo dos veces el 07/12; el problema que
+mostró (el asistente no quedaba listo tras una descarga larga de modelos) se resolvió en D-42 (PR #18; sección 12).
 
 ---
 

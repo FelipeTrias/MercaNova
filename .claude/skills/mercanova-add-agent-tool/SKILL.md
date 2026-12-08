@@ -6,9 +6,9 @@ description: Receta para agregar o modificar una tool del asistente de compras d
 # Agregar una tool al asistente
 
 Antes de empezar: ¿hace falta una tool nueva o alcanza con ampliar una existente? Cada tool extra hace más difícil
-que un modelo de 7B elija bien. Tools vigentes (ver D-11 y D-12 en `docs/DECISIONES.md`):
+que un modelo de 7B elija bien. Tools vigentes (ver D-11, D-12 y D-41 en `docs/DECISIONES.md`):
 `search_products`, `get_product_details`, `get_price_and_stock`, `compare_products`, `add_to_cart`, `view_cart`
-(`get_related_products` quedó fuera del alcance, D-29). **No existe ni va a existir una tool para crear órdenes.**
+(`add_to_cart` la llama el código, no el modelo, D-41; `get_related_products` quedó fuera del alcance, D-29). **No existe ni va a existir una tool para crear órdenes.**
 
 ## Pasos
 

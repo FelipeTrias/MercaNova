@@ -27,8 +27,8 @@ description: Checklist de revisión de MercaNova para pasar antes de cada commit
 ### B. Reglas en código, no en el prompt
 - [ ] Las reglas críticas (stock, cantidades, producto activo, confirmación, permisos) están en código.
 - [ ] Las validaciones viven en `backend/app/services/`; routers, tools y frontend no las duplican ni las saltean.
-- [ ] El asistente solo tiene tools de cliente: nada de crear órdenes ni de administración. Del carrito, solo
-      `add_to_cart` y `view_cart` (D-12).
+- [ ] El asistente solo tiene tools de cliente: nada de crear órdenes ni de administración. Del carrito, el modelo
+      solo recibe `view_cart`; `add_to_cart` la llama el código ante un pedido explícito (D-12, D-41).
 - [ ] La compra exige el modal de confirmación y un `confirmation_token` válido (RF-12).
 
 ### C. Escritura de estado

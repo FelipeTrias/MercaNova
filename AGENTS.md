@@ -23,8 +23,9 @@ usando las capacidades reales de la app, carrito, checkout ficticio con confirma
 - **El modelo propone, el software controla y ejecuta.** Las reglas críticas (stock, cantidades, permisos,
   confirmación de compra) van en código, no en el system prompt.
 - Un solo agente (el chat); todo lo demás son workflows determinísticos en `services/` (D-10).
-- El LLM **no puede crear órdenes**. Del carrito solo tiene `add_to_cart` y `view_cart` (D-12). Una compra se
-  registra únicamente después de que el usuario confirma en la UI.
+- El LLM **no puede crear órdenes**. Del carrito, el modelo solo recibe `view_cart`: `add_to_cart` está registrada,
+  pero la llama el código cuando la persona pide agregar de forma explícita, nunca el modelo (D-12, D-41). Una
+  compra se registra únicamente después de que el usuario confirma en la UI.
 
 ## 3. Stack
 
