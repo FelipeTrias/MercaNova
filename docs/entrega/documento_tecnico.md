@@ -1014,7 +1014,7 @@ Ejemplos de lo que se corrigió del trabajo del agente (registro completo en `do
 Una autocrítica: en la recta final (PRs #6 a #14) el equipo mergeó con la CI en verde y la revisión de la Skill, pero
 sin la revisión cruzada de un compañero que pide `AGENTS.md`. Quedó anotado para revisarlos antes de la defensa y es
 la razón por la que RNF-06 figura como parcial. El PR #17 sí tuvo revisión de otro integrante con la Skill antes del
-merge, y los PRs los mergea alguien distinto de quien los abrió.
+merge. El último, el de esta documentación (#19), lo mergeó su autor sin revisión para llegar al plazo de entrega.
 
 ---
 
